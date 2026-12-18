@@ -4,6 +4,9 @@ mod admin_crud;
 mod auth;
 mod session_products;
 mod common;
+mod impersonation;
+mod approvals;
+mod scim;
 mod ops;
 
 pub use admin_crud::{
@@ -12,6 +15,9 @@ pub use admin_crud::{
 };
 pub use auth::document_system_routes;
 pub use common::record_schema_from_spec;
+pub use impersonation::document_impersonation_routes;
+pub use approvals::document_approval_routes;
+pub use scim::document_scim_routes;
 #[cfg(feature = "member")]
 pub use ops::document_member_routes;
 pub use ops::{
@@ -114,5 +120,24 @@ mod tests {
 
         full.build_checked(&routes)
             .expect("hand + Contribution harvest must cover every documented route");
+    }
+
+    #[test]
+    fn settings_openapi_documents_the_three_config_scopes() {
+        let docs = hand_catalog(true);
+        let routes = docs.documented_routes();
+        let json = docs.build_checked(&routes).expect("openapi builds");
+        let put = serde_json::to_string(&json["paths"]["/admin/settings/{key}"]["put"])
+            .expect("serialize settings PUT operation");
+        for scope in ["deployment", "tenant", "tenant_product"] {
+            assert!(
+                put.contains(scope),
+                "settings PUT must document the `{scope}` scope: {put}"
+            );
+        }
+        assert!(
+            put.contains("settings.product.write"),
+            "settings PUT must name the product-scope write permission: {put}"
+        );
     }
 }

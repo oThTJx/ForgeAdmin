@@ -8,7 +8,6 @@ use axum::extract::{Path, Query, State};
 use axum::Json;
 use forge_admin_runtime::{AdminPrincipal, SharedAudit};
 use forge_auth::{CurrentUser, SessionRecord, UserAccount};
-use forge_kernel::core::permissions_grant;
 use forge_web_axum::WebError;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -19,25 +18,6 @@ pub(super) async fn system_monitor(user: CurrentUser) -> Result<Json<Value>, Web
     serde_json::to_value(crate::sys_monitor::snapshot())
         .map(Json)
         .map_err(|e| WebError::Internal(e.to_string()))
-}
-
-/// User ids belonging to `tenant` (required mode filter set).
-async fn tenant_user_ids(
-    users: &SharedUsers,
-    tenant: Option<&str>,
-) -> Result<Option<Vec<String>>, WebError> {
-    let Some(tenant) = tenant else {
-        return Ok(None);
-    };
-    let ids = users
-        .list()
-        .await
-        .map_err(WebError::from)?
-        .into_iter()
-        .filter(|account| account.attrs.get("tenant") == Some(tenant))
-        .map(|account| account.id)
-        .collect();
-    Ok(Some(ids))
 }
 
 fn session_json(s: SessionRecord) -> Value {
@@ -54,7 +34,7 @@ fn session_json(s: SessionRecord) -> Value {
 pub(super) async fn list_login_logs(
     user: CurrentUser,
     State(catalog): State<SharedCatalog>,
-    State(users): State<SharedUsers>,
+    State(_users): State<SharedUsers>,
     State(scope): State<SharedTenantScope>,
     State(audit): State<SharedAudit>,
     Query(params): Query<BTreeMap<String, String>>,
@@ -76,12 +56,22 @@ pub(super) async fn list_login_logs(
         )
         .await?;
     }
-    let scope_filter = tenant_filter
-        .as_deref()
-        .or_else(|| access_filter(access.as_ref()));
-    let allowed = tenant_user_ids(&users, scope_filter).await?;
+    // Dual-shell: control (All) → deployment rows only; tenant shell → that
+    // tenant. Platform narrowing via tenant_id query uses tenant scope.
+    let scope = match (
+        tenant_filter.as_deref().or_else(|| access_filter(access.as_ref())),
+        access.as_ref(),
+    ) {
+        (Some(tenant), _) => Some((crate::catalog::RoleScope::Tenant, Some(tenant.to_string()))),
+        (None, Some(crate::tenant::TenantAccess::Tenant(tenant))) => {
+            Some((crate::catalog::RoleScope::Tenant, Some(tenant.clone())))
+        }
+        (None, Some(crate::tenant::TenantAccess::All)) | (None, None) => {
+            Some((crate::catalog::RoleScope::Deployment, None))
+        }
+    };
     let (logs, total) = catalog
-        .login_logs_page(page.q.clone(), page.start, page.limit, allowed)
+        .login_logs_page(page.q.clone(), page.start, page.limit, scope)
         .await
         .map_err(WebError::Internal)?;
     let data: Vec<Value> = crate::paging::serialize_all(logs);
@@ -91,7 +81,7 @@ pub(super) async fn list_login_logs(
 pub(super) async fn list_sessions(
     user: CurrentUser,
     State(sessions): State<SharedSessions>,
-    State(users): State<SharedUsers>,
+    State(_users): State<SharedUsers>,
     State(scope): State<SharedTenantScope>,
     State(audit): State<SharedAudit>,
     Query(params): Query<BTreeMap<String, String>>,
@@ -114,30 +104,23 @@ pub(super) async fn list_sessions(
         .await?;
     }
     let data = sessions.list_sessions().await.map_err(WebError::from)?;
-    let allowed_users: Option<HashSet<String>> = match access_filter(access.as_ref()) {
-        None => None,
-        Some(tenant) => Some(
-            users
-                .list()
-                .await
-                .map_err(WebError::from)?
-                .into_iter()
-                .filter(|account| account.attrs.get("tenant") == Some(tenant))
-                .map(|account| account.id)
-                .collect(),
-        ),
-    };
+    // Sessions have no data_scope column — filter by TenantBinding domain.
+    // Control (All) sees Global bindings only; tenant shell sees Tenant{id}.
     let rows: Vec<_> = data
         .into_iter()
-        .filter(|s| {
-            tenant_filter.as_deref().is_none_or(|tenant| {
+        .filter(|s| match (
+            tenant_filter.as_deref().or_else(|| access_filter(access.as_ref())),
+            access.as_ref(),
+        ) {
+            (Some(tenant), _) => {
                 matches!(&s.tenant, forge_auth::TenantBinding::Tenant { tenant_id } if tenant_id == tenant)
-            })
-        })
-        .filter(|s| {
-            allowed_users
-                .as_ref()
-                .is_none_or(|allowed| allowed.contains(&s.user_id))
+            }
+            (None, Some(crate::tenant::TenantAccess::Tenant(tenant))) => {
+                matches!(&s.tenant, forge_auth::TenantBinding::Tenant { tenant_id } if tenant_id == tenant)
+            }
+            (None, Some(crate::tenant::TenantAccess::All)) | (None, None) => {
+                matches!(s.tenant, forge_auth::TenantBinding::Global)
+            }
         })
         .map(session_json)
         .collect();
@@ -221,8 +204,7 @@ pub(super) async fn access_check_handler(
 ) -> Result<Json<Value>, WebError> {
     // Permission-code checks (system pages) and resource/action checks.
     if let Some(code) = q.get("permission") {
-        let ok = permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), code)
-            || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*");
+        let ok = forge_auth::has_permission(&user, code);
         return Ok(Json(json!({ "can": ok, "allowed": ok })));
     }
     let resource = q
@@ -230,8 +212,10 @@ pub(super) async fn access_check_handler(
         .cloned()
         .ok_or_else(|| WebError::BadRequest("resource or permission required".into()))?;
     let action = q.get("action").cloned().unwrap_or_else(|| "list".into());
-    let principal =
-        AdminPrincipal::from_identity(user.identity.clone(), user.user.permissions.clone());
+    let principal = AdminPrincipal::from_identity(
+        user.identity.clone(),
+        user.permission_codes().to_vec(),
+    );
     let can = admin
         .can(&principal, &resource, &action)
         .map_err(WebError::from)?;
@@ -243,7 +227,7 @@ mod monitor_tenant_tests {
     use super::SharedSessions;
     use super::*;
 use forge_admin_runtime::SharedAudit;
-    use crate::catalog::{LoginLogRecord, MemoryCatalog};
+    use crate::catalog::{LoginLogRecord, MemoryCatalog, RoleScope};
     use crate::routes::SharedCatalog;
     use axum::extract::{Path, Query, State};
     use forge_auth::{
@@ -301,6 +285,7 @@ use forge_admin_runtime::SharedAudit;
             },
             tenant: forge_auth::TenantBinding::single_default(),
         product_id: None,
+            effective_permissions: None,
         }
     }
 
@@ -324,32 +309,17 @@ use forge_admin_runtime::SharedAudit;
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         put_session(
             sessions.as_ref(),
-            SessionRecord {
-                session_id: "sa".into(),
-                user_id: "a1".into(),
-                permissions: vec![],
-                perm_version: 1,
-                entry_id: None,
-                created_at_unix: 1,
-                expires_at_unix: None,
-                tenant: forge_auth::TenantBinding::single_default(),
-            product_id: None,
-            },
+            SessionRecord::build("sa", "a1", vec![], 1, None, 1, None, forge_auth::TenantBinding::tenant("a"), None).expect("valid session"),
         )
         .await;
         put_session(
             sessions.as_ref(),
-            SessionRecord {
-                session_id: "sb".into(),
-                user_id: "b1".into(),
-                permissions: vec![],
-                perm_version: 1,
-                entry_id: None,
-                created_at_unix: 2,
-                expires_at_unix: None,
-                tenant: forge_auth::TenantBinding::single_default(),
-            product_id: None,
-            },
+            SessionRecord::build("sb", "b1", vec![], 1, None, 2, None, forge_auth::TenantBinding::tenant("b"), None).expect("valid session"),
+        )
+        .await;
+        put_session(
+            sessions.as_ref(),
+            SessionRecord::build("sg", "ops", vec![], 1, None, 3, None, forge_auth::TenantBinding::Global, None).expect("valid session"),
         )
         .await;
 
@@ -365,6 +335,22 @@ use forge_admin_runtime::SharedAudit;
         .unwrap();
         assert_eq!(out.0["total"], json!(1));
         assert_eq!(out.0["data"][0]["id"], "sa");
+
+        let mut control = actor("ops", None, &["system.session.access"]);
+        control.user.is_super_admin = true;
+        control.tenant = forge_auth::TenantBinding::Global;
+        let open = list_sessions(
+            control,
+            State(sessions),
+            State(users),
+            State(on()),
+            State(audit()),
+            Query(BTreeMap::new()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(open.0["total"], json!(1));
+        assert_eq!(open.0["data"][0]["id"], "sg");
     }
 
     #[tokio::test]
@@ -374,17 +360,7 @@ use forge_admin_runtime::SharedAudit;
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         put_session(
             sessions.as_ref(),
-            SessionRecord {
-                session_id: "sb".into(),
-                user_id: "b1".into(),
-                permissions: vec![],
-                perm_version: 1,
-                entry_id: None,
-                created_at_unix: 2,
-                expires_at_unix: None,
-                tenant: forge_auth::TenantBinding::single_default(),
-            product_id: None,
-            },
+            SessionRecord::build("sb", "b1", vec![], 1, None, 2, None, forge_auth::TenantBinding::single_default(), None).expect("valid session"),
         )
         .await;
 
@@ -415,6 +391,8 @@ use forge_admin_runtime::SharedAudit;
                 message: "ok".into(),
                 at_unix: 10,
                 entry: None,
+                data_scope: RoleScope::Tenant,
+                tenant_id: Some("a".into()),
             })
             .await
             .unwrap();
@@ -427,6 +405,8 @@ use forge_admin_runtime::SharedAudit;
                 message: "ok".into(),
                 at_unix: 11,
                 entry: None,
+                data_scope: RoleScope::Tenant,
+                tenant_id: Some("b".into()),
             })
             .await
             .unwrap();
@@ -439,6 +419,8 @@ use forge_admin_runtime::SharedAudit;
                 message: "bad password".into(),
                 at_unix: 12,
                 entry: None,
+                data_scope: RoleScope::Deployment,
+                tenant_id: None,
             })
             .await
             .unwrap();
@@ -456,10 +438,10 @@ use forge_admin_runtime::SharedAudit;
         assert_eq!(out.0["total"], json!(1));
         assert_eq!(out.0["data"][0]["id"], "1");
 
-        // Deployment-wide read: the platform flag is the only `All` path
-        // (ADR-031 §5), a permission string never widens the tenant filter.
+        // Control shell (Global + All): deployment rows only — never tenant logs.
         let mut open_actor = actor("a1", None, &["system.login_log.access"]);
         open_actor.user.is_super_admin = true;
+        open_actor.tenant = forge_auth::TenantBinding::Global;
         let open = list_login_logs(
             open_actor,
             State(catalog),
@@ -470,7 +452,9 @@ use forge_admin_runtime::SharedAudit;
         )
         .await
         .unwrap();
-        assert_eq!(open.0["total"], json!(3));
+        assert_eq!(open.0["total"], json!(1));
+        assert_eq!(open.0["data"][0]["id"], "3");
+        assert_eq!(open.0["data"][0]["data_scope"], json!("deployment"));
     }
 
     #[tokio::test]
@@ -481,32 +465,12 @@ use forge_admin_runtime::SharedAudit;
         let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
         put_session(
             sessions.as_ref(),
-            SessionRecord {
-                session_id: "sa".into(),
-                user_id: "a1".into(),
-                permissions: vec![],
-                perm_version: 1,
-                entry_id: None,
-                created_at_unix: 1,
-                expires_at_unix: None,
-                tenant: forge_auth::TenantBinding::single_default(),
-            product_id: None,
-            },
+            SessionRecord::build("sa", "a1", vec![], 1, None, 1, None, forge_auth::TenantBinding::single_default(), None).expect("valid session"),
         )
         .await;
         put_session(
             sessions.as_ref(),
-            SessionRecord {
-                session_id: "sb".into(),
-                user_id: "b1".into(),
-                permissions: vec![],
-                perm_version: 1,
-                entry_id: None,
-                created_at_unix: 2,
-                expires_at_unix: None,
-                tenant: forge_auth::TenantBinding::single_default(),
-            product_id: None,
-            },
+            SessionRecord::build("sb", "b1", vec![], 1, None, 2, None, forge_auth::TenantBinding::single_default(), None).expect("valid session"),
         )
         .await;
 
@@ -532,17 +496,7 @@ use forge_admin_runtime::SharedAudit;
         let users = Arc::new(MemoryUserDirectory::new());
         users.upsert(account("u1", None)).await.unwrap();
         sessions
-            .create(SessionRecord {
-                session_id: "s1".into(),
-                user_id: "u1".into(),
-                permissions: vec![],
-                perm_version: 1,
-                entry_id: None,
-                created_at_unix: 1,
-                expires_at_unix: None,
-                tenant: forge_auth::TenantBinding::tenant("t1"),
-                product_id: None,
-            })
+            .create(SessionRecord::build("s1", "u1", vec![], 1, None, 1, None, forge_auth::TenantBinding::tenant("t1"), None).expect("valid session"))
             .await
             .unwrap();
         let mut admin = actor("root", None, &["system.session.access"]);

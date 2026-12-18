@@ -19,6 +19,7 @@ pub struct SettingsRow {
     pub id: String,
     pub scope: SettingsScope,
     pub tenant_id: Option<String>,
+    pub tenant_product_id: Option<String>,
     pub key: String,
     pub value: JsonValue,
     pub remark: Option<String>,
@@ -32,6 +33,7 @@ pub trait SettingsStore: Send + Sync {
         &self,
         scope: SettingsScope,
         tenant_id: Option<&str>,
+        tenant_product_id: Option<&str>,
         key: &str,
     ) -> SettingsResult<Option<SettingsRow>>;
 
@@ -98,6 +100,7 @@ fn scope_from_row(row: &Row) -> SettingsResult<SettingsScope> {
     match text_column(row, "scope")?.as_str() {
         "deployment" => Ok(SettingsScope::Deployment),
         "tenant" => Ok(SettingsScope::Tenant),
+        "tenant_product" => Ok(SettingsScope::TenantProduct),
         other => Err(storage(format!("invalid settings scope `{other}`"))),
     }
 }
@@ -107,6 +110,7 @@ fn row_from_data(row: &Row) -> SettingsResult<SettingsRow> {
         id: text_column(row, "id")?,
         scope: scope_from_row(row)?,
         tenant_id: optional_text_column(row, "tenant_id")?,
+        tenant_product_id: optional_text_column(row, "tenant_product_id")?,
         key: text_column(row, "key")?,
         value: match row.get("value") {
             Some(value) => json_value(value),
@@ -120,7 +124,7 @@ fn row_from_data(row: &Row) -> SettingsResult<SettingsRow> {
 /// In-memory store for unit tests and database-less profiles.
 #[derive(Default)]
 pub struct MemorySettingsStore {
-    rows: Mutex<BTreeMap<(String, Option<String>, String), SettingsRow>>,
+    rows: Mutex<BTreeMap<(String, Option<String>, Option<String>, String), SettingsRow>>,
     revision: AtomicU64,
 }
 
@@ -137,11 +141,13 @@ impl MemorySettingsStore {
 fn row_key(
     scope: SettingsScope,
     tenant_id: Option<&str>,
+    tenant_product_id: Option<&str>,
     key: &str,
-) -> (String, Option<String>, String) {
+) -> (String, Option<String>, Option<String>, String) {
     (
         scope.as_str().to_string(),
         tenant_id.map(str::to_string),
+        tenant_product_id.map(str::to_string),
         key.to_string(),
     )
 }
@@ -152,13 +158,14 @@ impl SettingsStore for MemorySettingsStore {
         &self,
         scope: SettingsScope,
         tenant_id: Option<&str>,
+        tenant_product_id: Option<&str>,
         key: &str,
     ) -> SettingsResult<Option<SettingsRow>> {
         Ok(self
             .rows
             .lock()
             .expect("settings store")
-            .get(&row_key(scope, tenant_id, key))
+            .get(&row_key(scope, tenant_id, tenant_product_id, key))
             .cloned())
     }
 
@@ -173,7 +180,12 @@ impl SettingsStore for MemorySettingsStore {
     }
 
     async fn upsert(&self, mut row: SettingsRow) -> SettingsResult<u64> {
-        let key = row_key(row.scope, row.tenant_id.as_deref(), &row.key);
+        let key = row_key(
+            row.scope,
+            row.tenant_id.as_deref(),
+            row.tenant_product_id.as_deref(),
+            &row.key,
+        );
         let mut rows = self.rows.lock().expect("settings store");
         if let Some(existing) = rows.get(&key) {
             row.id = existing.id.clone();
@@ -208,21 +220,27 @@ impl SettingsStore for ExecutorSettingsStore {
         &self,
         scope: SettingsScope,
         tenant_id: Option<&str>,
+        tenant_product_id: Option<&str>,
         key: &str,
     ) -> SettingsResult<Option<SettingsRow>> {
         let row = self
             .executor
             .fetch_one(Statement::new(
-                "SELECT id, scope, tenant_id, key, value, remark, updated_at_unix_ms
+                "SELECT id, scope, tenant_id, tenant_product_id, key, value, remark,
+                        updated_at_unix_ms
                  FROM forge_settings
                  WHERE scope = $1 AND key = $2
                    AND (($3::text IS NULL AND tenant_id IS NULL) OR tenant_id = $3)
+                   AND (($4::text IS NULL AND tenant_product_id IS NULL) OR tenant_product_id = $4)
                  LIMIT 1",
                 vec![
                     Value::String(scope.as_str().to_string()),
                     Value::String(key.to_string()),
                     tenant_id
                         .map(|tenant| Value::String(tenant.to_string()))
+                        .unwrap_or(Value::Null),
+                    tenant_product_id
+                        .map(|product| Value::String(product.to_string()))
                         .unwrap_or(Value::Null),
                 ],
             ))
@@ -235,9 +253,10 @@ impl SettingsStore for ExecutorSettingsStore {
         let rows = self
             .executor
             .fetch_all(Statement::new(
-                "SELECT id, scope, tenant_id, key, value, remark, updated_at_unix_ms
+                "SELECT id, scope, tenant_id, tenant_product_id, key, value, remark,
+                        updated_at_unix_ms
                  FROM forge_settings
-                 ORDER BY key ASC, scope ASC, tenant_id ASC",
+                 ORDER BY key ASC, scope ASC, tenant_id ASC, tenant_product_id ASC",
                 Vec::new(),
             ))
             .await
@@ -249,9 +268,10 @@ impl SettingsStore for ExecutorSettingsStore {
         self.executor
             .execute(Statement::new(
                 "INSERT INTO forge_settings
-                   (id, scope, tenant_id, key, value, remark, updated_at_unix_ms)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)
-                 ON CONFLICT (scope, tenant_id, key) DO UPDATE SET
+                   (id, scope, tenant_id, tenant_product_id, key, value, remark,
+                    updated_at_unix_ms)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                 ON CONFLICT (scope, tenant_id, tenant_product_id, key) DO UPDATE SET
                    value = EXCLUDED.value,
                    remark = EXCLUDED.remark,
                    updated_at_unix_ms = EXCLUDED.updated_at_unix_ms",
@@ -259,6 +279,9 @@ impl SettingsStore for ExecutorSettingsStore {
                     Value::String(row.id),
                     Value::String(row.scope.as_str().to_string()),
                     row.tenant_id.map(Value::String).unwrap_or(Value::Null),
+                    row.tenant_product_id
+                        .map(Value::String)
+                        .unwrap_or(Value::Null),
                     Value::String(row.key),
                     data_value(&row.value),
                     row.remark.map(Value::String).unwrap_or(Value::Null),

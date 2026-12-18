@@ -1,9 +1,8 @@
 //! Phase 0 walking skeleton (Checkpoint E).
 //!
-//! System + history → streamed deltas → approval → reconnect from lastSeq →
-//! drop worker → new service over the same store → resume → one terminal event,
-//! no duplicate messages.
-
+//! System + history -> streamed deltas -> approval -> reconnect from lastSeq ->
+//! drop worker -> new service over the same store -> resume -> one terminal
+//! event, no duplicate messages.
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -38,6 +37,7 @@ fn input(authority: AssistantAuthority, conv: &str, msg: &str, system: &str) -> 
         authority,
         conversation_id: conv.into(),
         message: msg.into(),
+        tenant_product_id: None,
         page_context: None,
         system_prompt: system.into(),
         client_turn_id: None,
@@ -314,5 +314,43 @@ async fn walking_skeleton_system_history_deltas_approval_resume() {
     assert!(
         blob.contains("refunded"),
         "conversation must contain final assistant text: {blob}"
+    );
+}
+
+#[tokio::test]
+async fn run_metadata_carries_the_tenant_product_for_metering() {
+    let model = Arc::new(ScriptedStreamModel::new(vec![(
+        vec!["ok".into()],
+        ModelResponse {
+            message: AgentMessage::assistant("ok"),
+            tool_calls: vec![],
+            usage: TokenUsage {
+                input_tokens: 0,
+                output_tokens: 0,
+            },
+            raw: None,
+        },
+    )]));
+    let store: Arc<dyn AssistantAgentStore> = Arc::new(MemoryAssistantAgentStore::new());
+    let svc = AssistantTurnService::new(
+        Arc::clone(&model) as Arc<dyn StreamingModelGateway>,
+        ToolRegistry::new(),
+        Arc::clone(&store),
+        Arc::new(MemoryAuditSink::new()),
+        Arc::new(MemoryModelAttemptStore::new()),
+    );
+    let mut req = input(authority(&[]), "conv-meta", "hi", "S");
+    req.tenant_product_id = Some("acme:mall".into());
+    let accept = svc.start_turn(req).await.expect("turn");
+    let scope = TenantScope::default_tenant().scope_key();
+    let (_, state) = store
+        .load_run_state("u1", &scope, &accept.run_id)
+        .await
+        .expect("load")
+        .expect("state");
+    assert_eq!(state.metadata["tenant_product_id"], json!("acme:mall"));
+    assert_eq!(
+        state.model_call_metadata()["tenant_product_id"],
+        json!("acme:mall")
     );
 }

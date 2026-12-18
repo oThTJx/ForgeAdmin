@@ -9,17 +9,22 @@ description = "Domain events and transactional outbox relay"
 
 [features]
 default = []
-postgres = ["dep:forge-data-postgres"]
+postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 
 [dependencies]
 forge-kernel = { workspace = true }
 forge-contracts = { workspace = true }
 forge-data = { workspace = true }
 forge-data-postgres = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true }
 serde_json = { workspace = true }
+serde = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+hmac = "0.12"
+sha2 = { workspace = true }
+hex = { workspace = true }
 
 [dev-dependencies]
 forge-admin-runtime = { workspace = true, default-features = false }

@@ -9,7 +9,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use forge_auth::CurrentUser;
+use forge_auth::{CurrentUser, TenantBinding};
 use forge_web_axum::WebError;
 use http::{header, HeaderMap, StatusCode};
 use serde::Deserialize;
@@ -19,7 +19,29 @@ use std::sync::Arc;
 pub type SharedAdmin<P> = Arc<AdminRuntime<P>>;
 
 pub(crate) fn principal(user: &CurrentUser) -> AdminPrincipal {
-    AdminPrincipal::from_identity(user.identity.clone(), user.user.permissions.clone())
+    AdminPrincipal::from_identity(user.identity.clone(), user.permission_codes().to_vec())
+}
+
+/// Dual-shell audit visibility: control sees deployment rows only; tenant
+/// shells see their own tenant rows only.
+fn audit_shell_filter(user: &CurrentUser) -> AuditFilter {
+    match &user.tenant {
+        TenantBinding::Tenant { tenant_id } => AuditFilter::tenant_shell(tenant_id.clone()),
+        TenantBinding::Global => AuditFilter::deployment_shell(),
+    }
+}
+
+fn merge_audit_filter(shell: AuditFilter, client: AuditFilter) -> AuditFilter {
+    AuditFilter {
+        allowed_resource_ids: client.allowed_resource_ids.or(shell.allowed_resource_ids),
+        resource_id: client.resource_id.or(shell.resource_id),
+        record_id: client.record_id.or(shell.record_id),
+        action: client.action.or(shell.action),
+        actor_user_id: client.actor_user_id.or(shell.actor_user_id),
+        // Shell scope is authoritative — clients cannot widen it.
+        data_scope: shell.data_scope.or(client.data_scope),
+        tenant_id: shell.tenant_id.or(client.tenant_id),
+    }
 }
 
 fn recycle_err(e: AdminError) -> WebError {
@@ -446,13 +468,16 @@ where
                  Query(params): Query<std::collections::BTreeMap<String, String>>| async move {
                     let page = crate::parse_page_request(&params, 50, 500)
                         .map_err(|error| WebError::BadRequest(error.to_string()))?;
-                    let filter = AuditFilter {
-                        resource_id: params.get("resource_id").cloned(),
-                        record_id: params.get("record_id").cloned(),
-                        action: params.get("action").cloned(),
-                        actor_user_id: params.get("actor_user_id").cloned(),
-                        ..AuditFilter::default()
-                    };
+                    let filter = merge_audit_filter(
+                        audit_shell_filter(&user),
+                        AuditFilter {
+                            resource_id: params.get("resource_id").cloned(),
+                            record_id: params.get("record_id").cloned(),
+                            action: params.get("action").cloned(),
+                            actor_user_id: params.get("actor_user_id").cloned(),
+                            ..AuditFilter::default()
+                        },
+                    );
                     let (rows, total) = admin
                         .list_audit_authorized_page_filtered(
                             &principal(&user),
@@ -479,13 +504,16 @@ where
                 |user: CurrentUser,
                  State(admin): State<SharedAdmin<P>>,
                  Query(q): Query<AuditExportQuery>| async move {
-                    let filter = AuditFilter {
-                        resource_id: q.resource_id,
-                        record_id: q.record_id,
-                        action: q.action,
-                        actor_user_id: q.actor_user_id,
-                        ..AuditFilter::default()
-                    };
+                    let filter = merge_audit_filter(
+                        audit_shell_filter(&user),
+                        AuditFilter {
+                            resource_id: q.resource_id,
+                            record_id: q.record_id,
+                            action: q.action,
+                            actor_user_id: q.actor_user_id,
+                            ..AuditFilter::default()
+                        },
+                    );
                     let (rows, _) = admin
                         .list_audit_authorized_page_filtered(
                             &principal(&user),

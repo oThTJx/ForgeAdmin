@@ -5,7 +5,8 @@ use super::*;
 #[async_trait]
 impl CatalogStore for MemoryCommerceStore {
     async fn list_categories(&self) -> CommerceResult<Vec<Category>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut out: Vec<Category> = state.categories.values().cloned().collect();
         out.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.name.cmp(&b.name)));
         Ok(out)
@@ -22,7 +23,8 @@ impl CatalogStore for MemoryCommerceStore {
         }
         category.name = category.name.trim().to_string();
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         category.created_at_unix_ms = state
             .categories
             .get(&category.id)
@@ -35,7 +37,8 @@ impl CatalogStore for MemoryCommerceStore {
         Ok(category)
     }
     async fn list_brands(&self) -> CommerceResult<Vec<Brand>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<Brand> = state.brands.values().cloned().collect();
         rows.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.name.cmp(&b.name)));
         Ok(rows)
@@ -49,7 +52,8 @@ impl CatalogStore for MemoryCommerceStore {
             return Err(CommerceError::Invalid("invalid brand status".into()));
         }
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if state.brands.values().any(|other| {
             other.id != brand.id && other.name == brand.name && other.tenant_id == brand.tenant_id
         }) {
@@ -68,7 +72,8 @@ impl CatalogStore for MemoryCommerceStore {
         Ok(brand)
     }
     async fn list_freight_templates(&self) -> CommerceResult<Vec<FreightTemplate>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<FreightTemplate> = state.freight_templates.values().cloned().collect();
         rows.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(rows)
@@ -92,7 +97,8 @@ impl CatalogStore for MemoryCommerceStore {
             return Err(CommerceError::Invalid("invalid freight status".into()));
         }
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if state.freight_templates.values().any(|other| {
             other.id != template.id
                 && other.name == template.name
@@ -117,7 +123,8 @@ impl CatalogStore for MemoryCommerceStore {
         Ok(template)
     }
     async fn list_products(&self, filter: ProductFilter) -> CommerceResult<Vec<ProductView>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let needle = filter.query.as_ref().map(|q| q.to_lowercase());
         let mut out: Vec<ProductView> = state
             .products
@@ -204,13 +211,14 @@ impl CatalogStore for MemoryCommerceStore {
         Ok(self.list_products(filter).await?.len() as u64)
     }
     async fn get_product(&self, product_id: &str) -> CommerceResult<Option<ProductView>> {
-        Ok(self
-            .state
+        let state_handle = self.scope_state();
+        let found = state_handle
             .lock()
             .expect("commerce")
             .products
             .get(product_id)
-            .cloned())
+            .cloned();
+        Ok(found)
     }
     async fn upsert_product(
         &self,
@@ -235,7 +243,8 @@ impl CatalogStore for MemoryCommerceStore {
         }
         product.title = product.title.trim().to_string();
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let merchant = state
             .merchants
             .get(&product.merchant_id)
@@ -355,7 +364,8 @@ impl CatalogStore for MemoryCommerceStore {
         if delta == 0 {
             return Err(CommerceError::Invalid("delta must be non-zero".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let Some((product_id, mut sku)) = state.products.iter().find_map(|(pid, p)| {
             p.skus
                 .iter()

@@ -59,6 +59,18 @@ fn scope_policy_id(
     }
 }
 
+/// Metering hook for completed invocations (W7-3). Implemented by the host so
+/// the gateway stays independent of the usage storage layer.
+pub trait UsageRecorder: Send + Sync {
+    fn record_invocation(
+        &self,
+        tenant_product_id: &str,
+        event_id: &str,
+        tokens: u64,
+        occurred_at_unix: u64,
+    );
+}
+
 pub struct ModelGatewayBuilder {
     control_plane: Option<SharedControlPlane>,
     adapters: Option<AdapterRegistry>,
@@ -68,6 +80,7 @@ pub struct ModelGatewayBuilder {
     prompts: Option<SharedPromptStore>,
     invocations: Option<Arc<dyn InvocationSink>>,
     media_jobs: Option<Arc<dyn MediaJobSink>>,
+    usage_recorder: Option<Arc<dyn UsageRecorder>>,
 }
 
 impl ModelGatewayBuilder {
@@ -81,6 +94,7 @@ impl ModelGatewayBuilder {
             prompts: None,
             invocations: None,
             media_jobs: None,
+            usage_recorder: None,
         }
     }
 
@@ -124,6 +138,13 @@ impl ModelGatewayBuilder {
         self
     }
 
+    /// Optional metering hook; the host injects its usage sink here so this
+    /// crate needs no dependency on the runtime usage module.
+    pub fn usage_recorder(mut self, recorder: Arc<dyn UsageRecorder>) -> Self {
+        self.usage_recorder = Some(recorder);
+        self
+    }
+
     pub fn build(self) -> Result<UnifiedModelGateway, AiError> {
         Ok(UnifiedModelGateway {
             control_plane: self.control_plane.ok_or_else(|| {
@@ -150,6 +171,7 @@ impl ModelGatewayBuilder {
             media_jobs: self.media_jobs.ok_or_else(|| {
                 AiError::invalid_request("ModelGatewayBuilder missing media_jobs sink")
             })?,
+            usage_recorder: self.usage_recorder,
         })
     }
 }
@@ -170,6 +192,7 @@ pub struct UnifiedModelGateway {
     prompts: SharedPromptStore,
     invocations: Arc<dyn InvocationSink>,
     media_jobs: Arc<dyn MediaJobSink>,
+    usage_recorder: Option<Arc<dyn UsageRecorder>>,
 }
 
 struct FinishGuard {
@@ -1075,6 +1098,8 @@ impl UnifiedModelGateway {
                             admission_decision: admission_decision.into(),
                             rate_delayed_ms,
                             started,
+                            tenant_product_id: ctx.tenant_product_id.clone(),
+                            usage_recorder: self.usage_recorder.clone(),
                             emitted: false,
                             finalized: false,
                         };
@@ -1397,6 +1422,8 @@ struct StreamSession {
     admission_decision: String,
     rate_delayed_ms: u64,
     started: Instant,
+    tenant_product_id: Option<String>,
+    usage_recorder: Option<Arc<dyn UsageRecorder>>,
     emitted: bool,
     finalized: bool,
 }
@@ -1453,6 +1480,19 @@ impl StreamSession {
             outcome_unknown: false,
         })?;
         let (input_tokens, output_tokens, media_units) = InvocationFinish::usage_fields(&usage);
+        if let (Some(recorder), Some(tenant_product_id)) =
+            (self.usage_recorder.as_ref(), self.tenant_product_id.as_deref())
+        {
+            let tokens = input_tokens.saturating_add(output_tokens);
+            if tokens > 0 {
+                recorder.record_invocation(
+                    tenant_product_id,
+                    &format!("ai.invocation.{}", self.invocation_id),
+                    tokens,
+                    now_unix_ms() / 1000,
+                );
+            }
+        }
         self.finish.complete(InvocationFinish {
             invocation_id: self.invocation_id.clone(),
             status: "completed".into(),

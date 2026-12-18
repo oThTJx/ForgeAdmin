@@ -44,7 +44,7 @@ async fn me(principal: MemberPrincipal) -> Json<Value> {
 }
 
 fn app(resolver: Arc<dyn MemberSessionResolver>) -> Router {
-    let state = MemberAuthState { resolver };
+    let state = MemberAuthState { resolver, tenant_products: None };
     Router::new()
         .route("/member/auth/me", get(me))
         .layer(member_session_required(state))
@@ -125,4 +125,104 @@ async fn valid_token_injects_principal_with_test_only() {
     .unwrap();
     assert_eq!(body["member_id"], "m42");
     assert_eq!(body["test_only"], true);
+}
+
+impl forge_auth::TenantProductInstanceResolver for FixedProductResolver {
+    fn resolve<'a>(
+        &'a self,
+        tenant_product_id: &'a str,
+    ) -> std::pin::Pin<
+        Box<
+            dyn Future<
+                    Output = Result<
+                        Option<forge_kernel::core::TenantProductScope>,
+                        AuthError,
+                    >,
+                > + Send
+                + 'a,
+        >,
+    > {
+        let ok = tenant_product_id == "default:mall";
+        Box::pin(async move {
+            if !ok {
+                return Ok(None);
+            }
+            Ok(Some(forge_kernel::core::TenantProductScope {
+                tenant_id: forge_kernel::core::TenantId::new("default").unwrap(),
+                tenant_product_id: "default:mall".into(),
+            }))
+        })
+    }
+}
+
+struct FixedProductResolver;
+
+async fn product_route() -> Json<Value> {
+    Json(serde_json::json!({
+        "tenant_product_id": forge_kernel::core::current_tenant_product_id(),
+    }))
+}
+
+#[tokio::test]
+async fn product_scoped_member_route_requires_valid_tenant_product_header() {
+    let state = MemberAuthState {
+        resolver: Arc::new(FixedResolver {
+            principal: MemberPrincipal {
+                member_id: "m1".into(),
+                tenant_id: "default".into(),
+                test_only: false,
+            },
+        }),
+        tenant_products: Some(Arc::new(FixedProductResolver)),
+    };
+    let router = Router::new()
+        .route("/mall/cart", get(product_route))
+        .layer(member_session_required(state));
+
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/mall/cart")
+                .header(AUTHORIZATION, "Bearer good-token")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/mall/cart")
+                .header(AUTHORIZATION, "Bearer good-token")
+                .header("x-forge-tenant-product", "other:mall")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/mall/cart")
+                .header(AUTHORIZATION, "Bearer good-token")
+                .header("x-forge-tenant-product", "default:mall")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value = serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(body["tenant_product_id"], "default:mall");
 }

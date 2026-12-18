@@ -1,7 +1,7 @@
 //! Member distribution network (3-level tree, 2-tier commission).
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use forge_module_distribution_api::{
@@ -67,7 +67,7 @@ fn account_for<'a>(
 }
 
 #[derive(Default)]
-pub struct MemoryMemberDistribution {
+struct DistributionState {
     rules: Mutex<BTreeMap<Option<String>, DistributionRule>>,
     members: Mutex<BTreeMap<(String, String), Distributor>>,
     accounts: Mutex<BTreeMap<(String, String), DistributionAccount>>,
@@ -77,12 +77,38 @@ pub struct MemoryMemberDistribution {
     region_agents: Mutex<Vec<forge_module_distribution_api::RegionAgent>>,
     ledger: Mutex<Vec<DistributionLedgerEntry>>,
     withdrawals: Mutex<BTreeMap<String, Withdrawal>>,
+}
+
+pub struct MemoryMemberDistribution {
+    states: Mutex<BTreeMap<String, Arc<DistributionState>>>,
     hooks: Mutex<DistributionHooks>,
+}
+
+impl Default for MemoryMemberDistribution {
+    fn default() -> Self {
+        Self {
+            states: Mutex::new(BTreeMap::new()),
+            hooks: Mutex::new(DistributionHooks::default()),
+        }
+    }
 }
 
 impl MemoryMemberDistribution {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Per-TenantProduct state partition. Context-free legacy callers (unit
+    /// tests/scaffolding) share the unscoped partition; product-scoped requests
+    /// never see another instance's rows.
+    fn scoped(&self) -> Arc<DistributionState> {
+        let key = forge_kernel::core::current_tenant_product_id()
+            .unwrap_or_else(|| "__unscoped__".to_string());
+        let mut states = self.states.lock().expect("distribution scopes");
+        states
+            .entry(key)
+            .or_insert_with(|| Arc::new(DistributionState::default()))
+            .clone()
     }
 
     fn effective_bps(&self, total_cents: i64, base_bps: i32) -> i32 {

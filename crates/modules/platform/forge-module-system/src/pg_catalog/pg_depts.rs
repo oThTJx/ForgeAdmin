@@ -29,23 +29,26 @@ impl DeptStore for PgCatalog {
     }
     fn list_depts(&self) -> CatalogFuture<'_, Vec<DeptRecord>> {
         Box::pin(async move {
-            let rows =
-                sqlx::query_as::<_, (String, Option<String>, String, i32, String, Option<String>)>(
-                    "SELECT id, parent_id, name, sort, status, tenant_id
+            let rows = sqlx::query_as::<
+                _,
+                (String, Option<String>, String, i32, String, String, Option<String>),
+            >(
+                "SELECT id, parent_id, name, sort, status, data_scope, tenant_id
                  FROM forge_depts ORDER BY sort, name",
-                )
-                .fetch_all(self.db.pool())
-                .await
-                .map_err(map)?;
+            )
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map)?;
             Ok(rows
                 .into_iter()
                 .map(
-                    |(id, parent_id, name, sort, status, tenant_id)| DeptRecord {
+                    |(id, parent_id, name, sort, status, data_scope, tenant_id)| DeptRecord {
                         id,
                         parent_id,
                         name,
                         sort,
                         status,
+                        data_scope: RoleScope::parse_or_tenant(&data_scope),
                         tenant_id,
                     },
                 )
@@ -54,22 +57,25 @@ impl DeptStore for PgCatalog {
     }
     fn get_dept(&self, id: String) -> CatalogFuture<'_, Option<DeptRecord>> {
         Box::pin(async move {
-            let row =
-                sqlx::query_as::<_, (String, Option<String>, String, i32, String, Option<String>)>(
-                    "SELECT id, parent_id, name, sort, status, tenant_id
+            let row = sqlx::query_as::<
+                _,
+                (String, Option<String>, String, i32, String, String, Option<String>),
+            >(
+                "SELECT id, parent_id, name, sort, status, data_scope, tenant_id
                  FROM forge_depts WHERE id = $1",
-                )
-                .bind(&id)
-                .fetch_optional(self.db.pool())
-                .await
-                .map_err(map)?;
+            )
+            .bind(&id)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(map)?;
             Ok(row.map(
-                |(id, parent_id, name, sort, status, tenant_id)| DeptRecord {
+                |(id, parent_id, name, sort, status, data_scope, tenant_id)| DeptRecord {
                     id,
                     parent_id,
                     name,
                     sort,
                     status,
+                    data_scope: RoleScope::parse_or_tenant(&data_scope),
                     tenant_id,
                 },
             ))
@@ -78,13 +84,14 @@ impl DeptStore for PgCatalog {
     fn save_dept(&self, dept: DeptRecord) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
             sqlx::query(
-                "INSERT INTO forge_depts (id, parent_id, name, sort, status, tenant_id)
-                 VALUES ($1,$2,$3,$4,$5,$6)
+                "INSERT INTO forge_depts (id, parent_id, name, sort, status, data_scope, tenant_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7)
                  ON CONFLICT (id) DO UPDATE SET
                     parent_id = EXCLUDED.parent_id,
                     name = EXCLUDED.name,
                     sort = EXCLUDED.sort,
                     status = EXCLUDED.status,
+                    data_scope = EXCLUDED.data_scope,
                     tenant_id = EXCLUDED.tenant_id",
             )
             .bind(&dept.id)
@@ -92,6 +99,7 @@ impl DeptStore for PgCatalog {
             .bind(&dept.name)
             .bind(dept.sort)
             .bind(&dept.status)
+            .bind(dept.data_scope.as_str())
             .bind(&dept.tenant_id)
             .execute(self.db.pool())
             .await

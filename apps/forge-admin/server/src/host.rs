@@ -84,9 +84,30 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         forge_module_settings::ExecutorSettingsStore::shared(Arc::new(db.clone())),
         audit.clone(),
     ));
+    let activation_backend: Arc<dyn forge_module_system::ActivationBackend> =
+        Arc::new(forge_module_system::PgActivationBackend::new(db.clone()));
+    let invites = forge_module_system::PlatformInviteLedger::shared_with_backend(
+        activation_backend,
+        config
+            .mfa_pepper
+            .as_deref()
+            .unwrap_or("forge-platform-invite-dev")
+            .as_bytes(),
+    );
 
     let users = Arc::new(PgUserDirectory::new(db.clone()));
-    let catalog: SharedCatalog = Arc::new(PgCatalog::new(db.clone()));
+    let pg_catalog = Arc::new(PgCatalog::new(db.clone()));
+    // Usage events from outlets persist through the same catalog handle.
+    crate::wiring::usage_sink::install(pg_catalog.clone());
+    // Opt-in per-key request limiting for authenticated admin traffic.
+    let rpm = std::env::var("FORGE_ADMIN_RATE_LIMIT_RPM")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    crate::wiring::rate_limit::install_from_rpm(rpm);
+    // Opt-in webhook delivery loop (no secret means no traffic).
+    let _ = crate::wiring::webhook::spawn_if_configured(db.clone());
+    let catalog: SharedCatalog = pg_catalog;
     let hasher = default_hasher();
 
     let (session_auth, invalidation, sessions) = match config.redis_url.as_deref() {
@@ -223,7 +244,10 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
     let objects0 = object_registry.facade();
     let mut integrations_runtime = None;
 
-    let platform_secrets = forge_module_integrations::empty_platform_secrets();
+    // Durable ciphertext rows + env fallback, then sealed by the AEAD envelope.
+    let platform_secrets = crate::wiring::secret_envelope::wrap(
+        forge_module_integrations::platform_secrets_with_db(db.clone()),
+    );
     let (
         email_driver,
         sms_driver,
@@ -925,6 +949,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         &config,
         shared_job_queue.clone(),
         Some((storage.clone(), audit.clone())),
+        Some((Arc::new(PgCatalog::new(db.clone())), catalog.clone())),
     )
     .await?;
     // Listener bind (outbox dispatcher) stays after migrate + module start.
@@ -945,6 +970,14 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         &mut jobs.role_runtime,
         shared_job_queue.clone(),
         commerce_jobs_enabled,
+    );
+    wiring::activation_worker::start(
+        &role_plan,
+        invites.clone(),
+        settings_service.clone(),
+        messaging_runtime.templates.clone(),
+        config.public_url.clone(),
+        &mut jobs.role_runtime,
     );
     #[cfg(feature = "module-assistant")]
     if let Some(slot) = &assistant_slot {
@@ -1117,6 +1150,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 }),
                 Some(forge_auth::MemberAuthState {
                     resolver: forge_module_member::MemberModule::resolver(members),
+                    tenant_products: Some(wiring::tenant_product::shared(catalog.clone())),
                 }),
             ),
             None => (None, None, None, None),
@@ -1152,6 +1186,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         wiring::route_mount::RouteMountInput {
             app_catalog: app_catalog.clone(),
             app_catalog_view: app_catalog_view.clone(),
+            scim: std::sync::Arc::new(forge_module_system::PgCatalog::new(db.clone())),
             auth: auth.clone(),
             users: users_dyn.clone(),
             sessions: sessions_dyn,
@@ -1208,13 +1243,16 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
             shell_index: shell_index.clone(),
             shell_resolver: shell_resolver.clone(),
             products: products.clone(),
+            invites: invites.clone(),
         },
     )?;
 
+    let effective_permissions = wiring::effective_auth::shared(catalog.clone(), products.clone());
     let http = wiring::http::assemble(wiring::http::AssembleHttpInput {
         config: &config,
         db: &db,
         auth,
+        effective_permissions,
         public_routes: mounted.public,
         public_catalog: mounted.public_catalog,
         protected_routes: mounted.protected,
@@ -1225,6 +1263,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
         member_auth,
         #[cfg(not(feature = "member"))]
         member_auth: None,
+        tenant_products: Some(wiring::tenant_product::shared(catalog.clone())),
         objects,
         job_queue: shared_job_queue,
         messaging_enabled,
@@ -1259,6 +1298,7 @@ pub async fn build(input: HostBuildInput) -> Result<BuiltHost, String> {
                 inbox: seed_inbox,
                 menus,
                 active_owner_ids,
+                bootstrap: config.bootstrap.clone(),
             }),
         )
         .await?;
@@ -1314,9 +1354,9 @@ mod tests {
     #[test]
     fn one_product_satisfies_boot_validation() {
         let products = vec![forge_module_system::Product {
-            id: "platform.console".into(),
-            title: "Platform".into(),
-            apps: vec!["forge.app.platform".into()],
+            id: "commerce.suite".into(),
+            title: "Commerce".into(),
+            apps: vec!["forge.app.mall".into()],
             ..Default::default()
         }];
         for mode in [TenantMode::Single, TenantMode::Multi] {

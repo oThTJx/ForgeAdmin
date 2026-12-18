@@ -14,7 +14,7 @@ impl DistributionRules for PgMemberDistribution {
             "INSERT INTO distribution_rule
              (id,tenant_id,enabled,commission_mode,first_bps,second_bps,first_cents,second_cents,self_purchase_enabled,self_bps,self_cents,invite_reward_cents,region_bps,region_cents,max_depth,frozen_days,min_withdraw_cents,withdraw_fee_bps,updated_at_unix_ms)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
-             ON CONFLICT (COALESCE(tenant_id, ''::text)) DO UPDATE SET
+             ON CONFLICT (tenant_product_id, COALESCE(tenant_id, ''::text)) DO UPDATE SET
                enabled=EXCLUDED.enabled, commission_mode=EXCLUDED.commission_mode,
                first_bps=EXCLUDED.first_bps, second_bps=EXCLUDED.second_bps,
                first_cents=EXCLUDED.first_cents, second_cents=EXCLUDED.second_cents,

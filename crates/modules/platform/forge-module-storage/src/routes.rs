@@ -7,7 +7,9 @@ use crate::inspection::{inspect_upload_stream, InspectionError};
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy, DEFAULT_POLICY_KEY};
 use crate::policy_routes;
 use crate::reservation::{UploadIntentInput, UploadReservationError};
-use crate::store::{FileRecord, StorageState, UploadDelivery, UploadIntentPhase};
+use crate::store::{
+    FileDataScope, FileRecord, StorageState, UploadDelivery, UploadIntentPhase,
+};
 use crate::FileFormat;
 use axum::body::Body;
 use axum::extract::{rejection::JsonRejection, Path, Query, State};
@@ -17,7 +19,6 @@ use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::CurrentUser;
 use forge_contracts::storage::{ObjectByteStream, ObjectKey, ObjectStoreError};
-use forge_kernel::core::permissions_grant;
 use forge_storage::verify_upload_token;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use futures_util::StreamExt;
@@ -34,21 +35,36 @@ pub type SharedStorage = Arc<StorageState>;
 pub(crate) use forge_auth::require_permission as require_perm;
 
 fn can_access(user: &CurrentUser, rec: &FileRecord) -> bool {
-    permissions_grant(
-        user.user.permissions.iter().map(|s| s.as_str()),
-        "storage.access.all",
-    ) || rec.uploaded_by.as_deref() == Some(user.user.id.as_str())
+    forge_auth::has_permission(user, "storage.access.all")
+        || rec.uploaded_by.as_deref() == Some(user.user.id.as_str())
 }
 
-fn visible_in_tenant(rec: &FileRecord, tenant: Option<&str>) -> bool {
-    tenant.map(|tenant| rec.tenant_id == tenant).unwrap_or(true)
+/// Effective file domain for the actor under the current shell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FileAccessScope {
+    /// Control shell: deployment-owned objects only.
+    Deployment,
+    /// Tenant shell / selected tenant context.
+    Tenant(String),
+}
+
+fn visible_in_scope(rec: &FileRecord, access: &FileAccessScope) -> bool {
+    match access {
+        FileAccessScope::Deployment => rec.data_scope == FileDataScope::Deployment,
+        FileAccessScope::Tenant(tenant) => {
+            rec.data_scope == FileDataScope::Tenant && rec.tenant_id == *tenant
+        }
+    }
 }
 
 pub(crate) fn tenant_attr(
     user: &CurrentUser,
     tenant_scoped: bool,
 ) -> Result<Option<String>, WebError> {
-    if permissions_grant(user.user.permissions.iter().map(String::as_str), "*") {
+    if matches!(user.tenant, forge_auth::TenantBinding::Global)
+        || forge_auth::has_permission(user, "*")
+        || user.user.is_super_admin
+    {
         return Ok(forge_kernel::core::attrs_tenant_context(&user.user.attrs).map(str::to_string));
     }
     match forge_kernel::core::attrs_tenant(&user.user.attrs) {
@@ -65,6 +81,17 @@ pub(crate) fn tenant_scope(
     tenant_scoped: bool,
 ) -> Result<Option<String>, WebError> {
     tenant_attr(user, tenant_scoped)
+}
+
+/// Resolve the file domain for list/download/upload under dual-shell rules.
+pub(crate) fn file_access_scope(
+    user: &CurrentUser,
+    tenant_scoped: bool,
+) -> Result<FileAccessScope, WebError> {
+    match tenant_scope(user, tenant_scoped)? {
+        Some(tenant) => Ok(FileAccessScope::Tenant(tenant)),
+        None => Ok(FileAccessScope::Deployment),
+    }
 }
 
 fn map_object_err(err: ObjectStoreError) -> WebError {
@@ -157,17 +184,18 @@ async fn list_files(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.access")?;
     let state = &http.storage;
-    let tenant = tenant_scope(&user, http.tenant_scoped)?;
+    let access = file_access_scope(&user, http.tenant_scoped)?;
+    let (data_scope, tenant) = match &access {
+        FileAccessScope::Deployment => (FileDataScope::Deployment, Some(String::new())),
+        FileAccessScope::Tenant(tenant) => (FileDataScope::Tenant, Some(tenant.clone())),
+    };
     let page = forge_admin_runtime::parse_page_request(&params, 20, 200)
         .map_err(|error| WebError::BadRequest(error.to_string()))?;
     let search = params
         .get("q")
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty());
-    let owner_id = if permissions_grant(
-        user.user.permissions.iter().map(|s| s.as_str()),
-        "storage.access.all",
-    ) {
+    let owner_id = if forge_auth::has_permission(&user, "storage.access.all") {
         None
     } else {
         Some(user.user.id.clone())
@@ -175,6 +203,7 @@ async fn list_files(
     let page_rows = state
         .store()
         .list(crate::FileListQuery {
+            data_scope: Some(data_scope),
             tenant_id: tenant.clone(),
             owner_id,
             search,
@@ -257,15 +286,16 @@ async fn create_upload_url(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "storage.upload")?;
     let Json(input) = payload.map_err(|rejection| WebError::BadRequest(rejection.body_text()))?;
-    let tenant = match tenant_attr(&user, http.tenant_scoped)? {
-        Some(tenant) => tenant,
-        None if http.tenant_scoped => return Err(WebError::Forbidden("tenant_required".into())),
-        None => "default".into(),
+    let access = file_access_scope(&user, http.tenant_scoped)?;
+    let (data_scope, tenant) = match access {
+        FileAccessScope::Deployment => (FileDataScope::Deployment, String::new()),
+        FileAccessScope::Tenant(tenant) => (FileDataScope::Tenant, tenant),
     };
     let reserved = http
         .storage
         .reserve_upload(
             &user.user.id,
+            data_scope,
             &tenant,
             DEFAULT_POLICY_KEY,
             UploadIntentInput {
@@ -306,9 +336,17 @@ async fn complete_upload(
     if intent.uploaded_by != user.user.id {
         return Err(WebError::Forbidden("upload_intent_not_owned".into()));
     }
-    if let Some(tenant) = tenant_scope(&user, http.tenant_scoped)? {
-        if intent.tenant_id != tenant {
-            return Err(WebError::NotFound);
+    let access = file_access_scope(&user, http.tenant_scoped)?;
+    match &access {
+        FileAccessScope::Deployment => {
+            if intent.data_scope != FileDataScope::Deployment {
+                return Err(WebError::NotFound);
+            }
+        }
+        FileAccessScope::Tenant(tenant) => {
+            if intent.data_scope != FileDataScope::Tenant || intent.tenant_id != *tenant {
+                return Err(WebError::NotFound);
+            }
         }
     }
     if intent.completed_at_unix.is_some() || intent.phase == UploadIntentPhase::Completed {
@@ -413,6 +451,7 @@ async fn complete_upload(
         image_width: inspected.image_width,
         image_height: inspected.image_height,
         image_pixels: inspected.image_pixels,
+        data_scope: intent.data_scope,
         tenant_id: intent.tenant_id.clone(),
         deleted_at_unix: None,
     };
@@ -464,6 +503,17 @@ async fn complete_upload(
             )));
         }
         Err(error) => return Err(WebError::Internal(error)),
+    }
+    // Meter the stored bytes for product-scoped sessions. Deployment / tenant
+    // base shells have no tenant-product instance, so there is nothing to bill.
+    if let Some(tenant_product_id) = user.tenant_product_id() {
+        let _ = forge_admin_runtime::usage::emit(forge_admin_runtime::usage::UsageEvent {
+            id: format!("storage.upload.{}", record.id),
+            tenant_product_id: tenant_product_id.to_string(),
+            metric: "storage.bytes".into(),
+            amount: record.size,
+            occurred_at_unix: record.created_at_unix,
+        });
     }
     append_audit(
         &*audit,
@@ -577,14 +627,14 @@ async fn download_file(
 ) -> Result<Response, WebError> {
     require_perm(&user, "storage.access")?;
     let state = &http.storage;
-    let tenant = tenant_scope(&user, http.tenant_scoped)?;
+    let access = file_access_scope(&user, http.tenant_scoped)?;
     let record = state
         .store()
         .get(id)
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
-    if record.deleted_at_unix.is_some() || !visible_in_tenant(&record, tenant.as_deref()) {
+    if record.deleted_at_unix.is_some() || !visible_in_scope(&record, &access) {
         return Err(WebError::NotFound);
     }
     if !can_access(&user, &record) {
@@ -685,14 +735,14 @@ async fn delete_file(
     require_perm(&user, "storage.delete")?;
     let state = &http.storage;
     let audit = &http.audit;
-    let tenant = tenant_scope(&user, http.tenant_scoped)?;
+    let access = file_access_scope(&user, http.tenant_scoped)?;
     let record = state
         .store()
         .get(id.clone())
         .await
         .map_err(WebError::Internal)?
         .ok_or(WebError::NotFound)?;
-    if record.deleted_at_unix.is_some() || !visible_in_tenant(&record, tenant.as_deref()) {
+    if record.deleted_at_unix.is_some() || !visible_in_scope(&record, &access) {
         return Err(WebError::NotFound);
     }
     if !can_access(&user, &record) {

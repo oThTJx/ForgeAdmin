@@ -10,6 +10,12 @@ impl StoredFiles for MemoryFileStore {
                 .filter(|row| row.deleted_at_unix.is_none())
                 .filter(|row| {
                     query
+                        .data_scope
+                        .map(|scope| row.data_scope == scope)
+                        .unwrap_or(true)
+                })
+                .filter(|row| {
+                    query
                         .tenant_id
                         .as_deref()
                         .map(|tenant| row.tenant_id == tenant)

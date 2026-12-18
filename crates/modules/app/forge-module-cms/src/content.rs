@@ -38,6 +38,9 @@ pub struct Content {
     pub ends_at_unix_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tenant_id: Option<String>,
+    /// Stable TenantProduct instance owning this content row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_product_id: Option<String>,
     pub version: u64,
     pub created_at_unix_ms: u64,
     pub updated_at_unix_ms: u64,
@@ -49,8 +52,6 @@ pub struct ContentFilter {
     pub status: Option<String>,
     pub query: Option<String>,
     pub tenant_id: Option<String>,
-    pub include_global: bool,
-    pub global_only: bool,
     pub published_only: bool,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
@@ -117,6 +118,22 @@ fn published_at(content: &Content, now_ms: u64) -> bool {
         && (content.ends_at_unix_ms == 0 || now_ms <= content.ends_at_unix_ms)
 }
 
+fn active_product_id() -> Option<String> {
+    forge_kernel::core::current_tenant_product_id()
+}
+
+fn product_matches(content: &Content, product_id: Option<&str>) -> bool {
+    match product_id {
+        Some(product) => content.tenant_product_id.as_deref() == Some(product),
+        None => content.tenant_product_id.is_none(),
+    }
+}
+
+#[cfg(feature = "postgres")]
+fn require_product_scope() -> CmsResult<String> {
+    active_product_id().ok_or_else(|| CmsError::Invalid("tenant_product_required".into()))
+}
+
 #[derive(Default)]
 pub struct MemoryContentStore {
     rows: Mutex<BTreeMap<String, Content>>,
@@ -159,12 +176,9 @@ fn matches_filter(content: &Content, filter: &ContentFilter, now: u64) -> bool {
         && filter
             .tenant_id
             .as_deref()
-            .map(|tenant| {
-                content.tenant_id.as_deref() == Some(tenant)
-                    || (filter.include_global && content.tenant_id.is_none())
-            })
+            .map(|tenant| content.tenant_id.as_deref() == Some(tenant))
             .unwrap_or(true)
-        && (!filter.global_only || content.tenant_id.is_none())
+        && product_matches(content, active_product_id().as_deref())
         && (!filter.published_only || published_at(content, now))
 }
 
@@ -210,21 +224,20 @@ impl ContentStore for MemoryContentStore {
         slug: &str,
         now_ms: u64,
     ) -> CmsResult<Option<Content>> {
-        let rows = self.rows.lock().expect("cms");
-        let published = |content: &Content| {
-            content.kind == kind && content.slug == slug && published_at(content, now_ms)
+        let Some(tenant) = tenant_id else {
+            return Ok(None);
         };
-        if let Some(tenant) = tenant_id {
-            if let Some(row) = rows
-                .values()
-                .find(|content| published(content) && content.tenant_id.as_deref() == Some(tenant))
-            {
-                return Ok(Some(row.clone()));
-            }
-        }
+        let product = active_product_id();
+        let rows = self.rows.lock().expect("cms");
         Ok(rows
             .values()
-            .find(|content| published(content) && content.tenant_id.is_none())
+            .find(|content| {
+                content.kind == kind
+                    && content.slug == slug
+                    && content.tenant_id.as_deref() == Some(tenant)
+                    && product_matches(content, product.as_deref())
+                    && published_at(content, now_ms)
+            })
             .cloned())
     }
 
@@ -239,6 +252,12 @@ impl ContentStore for MemoryContentStore {
         if content.ends_at_unix_ms != 0 && content.ends_at_unix_ms <= content.starts_at_unix_ms {
             return Err(CmsError::Invalid("invalid content window".into()));
         }
+        let product_id = content
+            .tenant_product_id
+            .clone()
+            .or_else(active_product_id)
+            .ok_or_else(|| CmsError::Invalid("tenant_product_required".into()))?;
+        content.tenant_product_id = Some(product_id);
         let now = now_ms();
         let mut rows = self.rows.lock().expect("cms");
         if rows.values().any(|other| {
@@ -246,6 +265,7 @@ impl ContentStore for MemoryContentStore {
                 && other.kind == content.kind
                 && other.slug == content.slug
                 && other.tenant_id == content.tenant_id
+                && other.tenant_product_id == content.tenant_product_id
         }) {
             return Err(CmsError::Conflict("content slug already exists".into()));
         }
@@ -323,6 +343,7 @@ pub mod pg {
             starts_at_unix_ms: row.get::<i64, _>("starts_at_unix_ms") as u64,
             ends_at_unix_ms: row.get::<i64, _>("ends_at_unix_ms") as u64,
             tenant_id: row.get("tenant_id"),
+            tenant_product_id: Some(row.get::<String, _>("tenant_product_id")),
             version: row.get::<i64, _>("version") as u64,
             created_at_unix_ms: row.get::<i64, _>("created_at_unix_ms") as u64,
             updated_at_unix_ms: row.get::<i64, _>("updated_at_unix_ms") as u64,
@@ -340,24 +361,21 @@ pub mod pg {
                    AND ($3::text IS NULL OR title ILIKE '%' || $3 || '%'
                         OR slug ILIKE '%' || $3 || '%'
                         OR COALESCE(body,'') ILIKE '%' || $3 || '%')
-                   AND ($4::text IS NULL OR tenant_id=$4 OR ($6::bool AND tenant_id IS NULL))
+                   AND ($4::text IS NULL OR tenant_id=$4)
                    AND (NOT $5::bool OR (
                         status='published'
-                        AND (starts_at_unix_ms = 0 OR starts_at_unix_ms <= $7)
-                        AND (ends_at_unix_ms = 0 OR ends_at_unix_ms >= $7)
+                        AND (starts_at_unix_ms = 0 OR starts_at_unix_ms <= $6)
+                        AND (ends_at_unix_ms = 0 OR ends_at_unix_ms >= $6)
                    ))
-                   AND (NOT $8::bool OR tenant_id IS NULL)
                  ORDER BY sort ASC, created_at_unix_ms DESC
-                 LIMIT $9 OFFSET $10",
+                 LIMIT $7 OFFSET $8",
             )
             .bind(&filter.kind)
             .bind(&filter.status)
             .bind(&filter.query)
             .bind(&filter.tenant_id)
             .bind(filter.published_only)
-            .bind(filter.include_global)
             .bind(now)
-            .bind(filter.global_only)
             .bind(filter.limit.unwrap_or(i64::MAX))
             .bind(filter.offset.unwrap_or(0))
             .fetch_all(self.pool())
@@ -375,22 +393,19 @@ pub mod pg {
                    AND ($3::text IS NULL OR title ILIKE '%' || $3 || '%'
                         OR slug ILIKE '%' || $3 || '%'
                         OR COALESCE(body,'') ILIKE '%' || $3 || '%')
-                   AND ($4::text IS NULL OR tenant_id=$4 OR ($6::bool AND tenant_id IS NULL))
+                   AND ($4::text IS NULL OR tenant_id=$4)
                    AND (NOT $5::bool OR (
                         status='published'
-                        AND (starts_at_unix_ms = 0 OR starts_at_unix_ms <= $7)
-                        AND (ends_at_unix_ms = 0 OR ends_at_unix_ms >= $7)
-                   ))
-                   AND (NOT $8::bool OR tenant_id IS NULL)",
+                        AND (starts_at_unix_ms = 0 OR starts_at_unix_ms <= $6)
+                        AND (ends_at_unix_ms = 0 OR ends_at_unix_ms >= $6)
+                   ))",
             )
             .bind(&filter.kind)
             .bind(&filter.status)
             .bind(&filter.query)
             .bind(&filter.tenant_id)
             .bind(filter.published_only)
-            .bind(filter.include_global)
             .bind(now)
-            .bind(filter.global_only)
             .fetch_one(self.pool())
             .await
             .map_err(map_err)?;
@@ -413,22 +428,22 @@ pub mod pg {
             slug: &str,
             now_ms: u64,
         ) -> CmsResult<Option<Content>> {
+            let Some(tenant) = tenant_id else {
+                return Ok(None);
+            };
+            let product = require_product_scope()?;
             let row = sqlx::query(
                 "SELECT * FROM cms_content
-                 WHERE kind=$1 AND slug=$2
-                   AND (
-                     ($3::text IS NULL AND tenant_id IS NULL)
-                     OR ($3::text IS NOT NULL AND (tenant_id=$3 OR tenant_id IS NULL))
-                   )
+                 WHERE kind=$1 AND slug=$2 AND tenant_id=$3 AND tenant_product_id=$4
                    AND status='published'
-                   AND (starts_at_unix_ms = 0 OR starts_at_unix_ms <= $4)
-                   AND (ends_at_unix_ms = 0 OR ends_at_unix_ms >= $4)
-                 ORDER BY (tenant_id IS NOT NULL AND tenant_id = $3) DESC
+                   AND (starts_at_unix_ms = 0 OR starts_at_unix_ms <= $5)
+                   AND (ends_at_unix_ms = 0 OR ends_at_unix_ms >= $5)
                  LIMIT 1",
             )
             .bind(kind)
             .bind(slug)
-            .bind(tenant_id)
+            .bind(tenant)
+            .bind(product)
             .bind(now_ms as i64)
             .fetch_optional(self.pool())
             .await
@@ -448,6 +463,12 @@ pub mod pg {
             {
                 return Err(CmsError::Invalid("invalid content window".into()));
             }
+            let product_id = content
+                .tenant_product_id
+                .clone()
+                .or_else(active_product_id)
+                .ok_or_else(|| CmsError::Invalid("tenant_product_required".into()))?;
+            content.tenant_product_id = Some(product_id);
             let now = now_ms();
             if content.id.is_empty() {
                 content.id = format!("cms_{}", Uuid::new_v4().simple());
@@ -470,15 +491,16 @@ pub mod pg {
             sqlx::query(
                 "INSERT INTO cms_content
                  (id,kind,slug,title,body,image_url,link_url,sort,status,
-                  starts_at_unix_ms,ends_at_unix_ms,tenant_id,version,created_at_unix_ms,updated_at_unix_ms)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+                  starts_at_unix_ms,ends_at_unix_ms,tenant_id,tenant_product_id,version,created_at_unix_ms,updated_at_unix_ms)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
                  ON CONFLICT (id) DO UPDATE SET
                    kind=EXCLUDED.kind, slug=EXCLUDED.slug, title=EXCLUDED.title,
                    body=EXCLUDED.body, image_url=EXCLUDED.image_url, link_url=EXCLUDED.link_url,
                    sort=EXCLUDED.sort, status=EXCLUDED.status,
                    starts_at_unix_ms=EXCLUDED.starts_at_unix_ms,
                    ends_at_unix_ms=EXCLUDED.ends_at_unix_ms,
-                   tenant_id=EXCLUDED.tenant_id, version=EXCLUDED.version,
+                   tenant_id=EXCLUDED.tenant_id,
+                   tenant_product_id=EXCLUDED.tenant_product_id, version=EXCLUDED.version,
                    updated_at_unix_ms=EXCLUDED.updated_at_unix_ms",
             )
             .bind(&content.id)
@@ -493,6 +515,7 @@ pub mod pg {
             .bind(content.starts_at_unix_ms as i64)
             .bind(content.ends_at_unix_ms as i64)
             .bind(&content.tenant_id)
+            .bind(&content.tenant_product_id)
             .bind(version)
             .bind(created)
             .bind(now as i64)
@@ -546,6 +569,7 @@ pub use pg::PgContentStore;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_kernel::core::{with_tenant, with_tenant_product, TenantContext, TenantId, TenantProductScope};
 
     fn content(kind: &str, slug: &str) -> Content {
         Content {
@@ -561,98 +585,134 @@ mod tests {
             starts_at_unix_ms: 0,
             ends_at_unix_ms: 0,
             tenant_id: Some("t1".into()),
+            tenant_product_id: None,
             version: 0,
             created_at_unix_ms: 0,
             updated_at_unix_ms: 0,
         }
     }
 
-    #[tokio::test]
-    async fn content_is_tenant_scoped_and_published_by_window() {
-        let store = MemoryContentStore::new();
-        let row = store
-            .upsert(content("page", "about"), "test")
-            .await
-            .unwrap();
-        assert_eq!(
-            store
-                .get_published(Some("t1"), "page", "about", now_ms())
-                .await
-                .unwrap()
-                .unwrap()
-                .id,
-            row.id
-        );
-        assert!(store
-            .get_published(Some("t2"), "page", "about", now_ms())
-            .await
-            .unwrap()
-            .is_none());
-        assert!(store
-            .get_published(None, "page", "about", now_ms())
-            .await
-            .unwrap()
-            .is_none());
-        store.set_status(&row.id, "draft", "test").await.unwrap();
-        assert!(store
-            .get_published(Some("t1"), "page", "about", now_ms())
-            .await
-            .unwrap()
-            .is_none());
+    async fn in_scope<F: std::future::Future>(product: &str, fut: F) -> F::Output {
+        let tenant = TenantId::new("t1").expect("tenant");
+        let scope = TenantProductScope {
+            tenant_id: tenant.clone(),
+            tenant_product_id: product.to_string(),
+        };
+        with_tenant_product(scope, with_tenant(TenantContext::Tenant(tenant), fut)).await
     }
 
     #[tokio::test]
-    async fn tenant_content_overrides_global_for_that_tenant_only() {
+    async fn content_is_product_scoped_and_published_by_window() {
         let store = MemoryContentStore::new();
-        let mut global = content("page", "about");
-        global.tenant_id = None;
-        global.title = "Global".into();
-        let global = store.upsert(global, "test").await.unwrap();
-        let tenant = store
-            .upsert(content("page", "about"), "test")
-            .await
-            .unwrap();
-        assert_eq!(
-            store
-                .get_published(None, "page", "about", now_ms())
+        let row = in_scope("t1:mall", async {
+            let row = store
+                .upsert(content("page", "about"), "test")
                 .await
-                .unwrap()
-                .unwrap()
-                .id,
-            global.id
-        );
-        assert_eq!(
-            store
-                .get_published(Some("t1"), "page", "about", now_ms())
-                .await
-                .unwrap()
-                .unwrap()
-                .id,
-            tenant.id
-        );
-        assert_eq!(
-            store
+                .unwrap();
+            assert_eq!(
+                store
+                    .get_published(Some("t1"), "page", "about", now_ms())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .id,
+                row.id
+            );
+            assert!(store
                 .get_published(Some("t2"), "page", "about", now_ms())
                 .await
                 .unwrap()
+                .is_none());
+            assert!(store
+                .get_published(None, "page", "about", now_ms())
+                .await
                 .unwrap()
-                .id,
-            global.id
-        );
+                .is_none());
+            row
+        })
+        .await;
+        in_scope("t1:mall", async {
+            store.set_status(&row.id, "draft", "test").await.unwrap();
+            assert!(store
+                .get_published(Some("t1"), "page", "about", now_ms())
+                .await
+                .unwrap()
+                .is_none());
+        })
+        .await;
     }
 
     #[tokio::test]
-    async fn slug_is_unique_per_tenant_and_kind() {
+    async fn content_is_isolated_per_tenant_product_instance() {
         let store = MemoryContentStore::new();
-        store
-            .upsert(content("banner", "home"), "test")
-            .await
-            .unwrap();
+        let first = in_scope("t1:mall", async {
+            let mut row = content("page", "about");
+            row.title = "Mall".into();
+            store.upsert(row, "test").await.unwrap()
+        })
+        .await;
+        let second = in_scope("t1:cms", async {
+            let mut row = content("page", "about");
+            row.title = "Cms".into();
+            store.upsert(row, "test").await.unwrap()
+        })
+        .await;
+        assert_ne!(first.id, second.id);
+        in_scope("t1:mall", async {
+            let found = store
+                .get_published(Some("t1"), "page", "about", now_ms())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(found.id, first.id);
+        })
+        .await;
+        in_scope("t1:cms", async {
+            let found = store
+                .get_published(Some("t1"), "page", "about", now_ms())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(found.id, second.id);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn upsert_requires_product_context() {
+        let store = MemoryContentStore::new();
         let err = store
-            .upsert(content("banner", "home"), "test")
+            .upsert(content("page", "about"), "test")
             .await
             .unwrap_err();
-        assert!(matches!(err, CmsError::Conflict(_)));
-        store.upsert(content("page", "home"), "test").await.unwrap();
+        assert!(matches!(err, CmsError::Invalid(_)));
+    }
+
+    #[tokio::test]
+    async fn slug_is_unique_per_tenant_product_and_kind() {
+        let store = MemoryContentStore::new();
+        in_scope("t1:mall", async {
+            store
+                .upsert(content("banner", "home"), "test")
+                .await
+                .unwrap();
+        })
+        .await;
+        in_scope("t1:mall", async {
+            let err = store
+                .upsert(content("banner", "home"), "test")
+                .await
+                .unwrap_err();
+            assert!(matches!(err, CmsError::Conflict(_)));
+            store.upsert(content("page", "home"), "test").await.unwrap();
+        })
+        .await;
+        in_scope("t1:cms", async {
+            store
+                .upsert(content("banner", "home"), "test")
+                .await
+                .unwrap();
+        })
+        .await;
     }
 }

@@ -1,7 +1,7 @@
 //! Vendor adapters applied from the integrations vault.
 
 use forge_messaging_sms::{AliyunSmsClient, AliyunSmsConfig, TencentSmsClient, TencentSmsConfig};
-use forge_module_integrations::ConnectionStore;
+use forge_module_integrations::{ConnectionScope, ConnectionStore};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,7 +13,7 @@ pub async fn aliyun_sms_from_vault(
 ) -> Result<AliyunSmsClient, String> {
     let access_key_id = text(config, "access_key_id")?;
     let access_key_secret = store
-        .secret(provider_key, "access_key_secret")
+        .secret(&ConnectionScope::Deployment, provider_key, "access_key_secret")
         .await?
         .ok_or("aliyun_sms.access_key_secret required")?;
     AliyunSmsClient::new(
@@ -47,7 +47,7 @@ pub async fn tencent_sms_from_vault(
     config: &Value,
 ) -> Result<TencentSmsClient, String> {
     let secret_key = store
-        .secret(provider_key, "secret_key")
+        .secret(&ConnectionScope::Deployment, provider_key, "secret_key")
         .await?
         .ok_or("tencent_sms.secret_key required")?;
     let template_param_index = config

@@ -3,13 +3,16 @@ use super::*;
 #[async_trait]
 impl DistributionRules for MemoryMemberDistribution {
     async fn rule(&self, tenant_id: &str) -> Result<DistributionRule, ApiError> {
-        Ok(rule_for(&self.rules.lock().expect("rules"), tenant_id))
+        let scoped = self.scoped();
+        let rule = rule_for(&scoped.rules.lock().expect("rules"), tenant_id);
+        Ok(rule)
     }
 
     async fn upsert_rule(&self, mut rule: DistributionRule) -> Result<DistributionRule, ApiError> {
+        let scoped = self.scoped();
         rule.validate()?;
         rule.updated_at_unix_ms = now_ms();
-        self.rules
+        scoped.rules
             .lock()
             .expect("rules")
             .insert(rule.tenant_id.clone(), rule.clone());

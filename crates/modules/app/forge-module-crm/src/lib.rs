@@ -3,6 +3,7 @@
 //! Host feature: `crm` (default on).
 
 use forge_admin_runtime::{
+    MenuSurface,
     belongs_to_labeled, button_seed, has_many_writable, i18n_map,
     AdminActionSpec, AdminFieldSpec, AdminResourceContribution, AdminResourceSpec, ColumnType,
     MenuContribution, MenuSeed, MigrationContribution, MigrationFragment, PermissionContribution,
@@ -205,34 +206,56 @@ impl CrmModule {
     }
 }
 
-/// Idempotent demo rows (run after host migrations).
-///
-/// Includes a two-tenant host sample (`default` + `tenant-b`) for
-/// `FORGE_TENANT_MODE=multi` isolation evidence.
-pub async fn seed_sample(db: &dyn Executor) -> Result<(), String> {
-    let stmts = [
-        "INSERT INTO crm_customers (id, name, industry, owner_id, dept_id, status, tenant_id)
-         VALUES
-           ('c1', 'Acme Manufacturing', 'manufacturing', 'admin', 'root', 'active', 'default'),
-           ('c-tenant-b', 'Tenant B Co', 'services', 'tenant_b_admin', 'root', 'active', 'tenant-b')
-         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
-        "INSERT INTO crm_contacts (id, customer_id, name, phone, email, owner_id, dept_id, tenant_id)
-         VALUES ('ct1', 'c1', 'Alice Chen', '13800000000', 'alice@acme.example', 'admin', 'root', 'default')
-         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
-        "INSERT INTO crm_opportunities (id, customer_id, title, amount, stage, owner_id, dept_id, tenant_id)
-         VALUES ('o1', 'c1', 'Annual maintenance', 120000, 'propose', 'admin', 'root', 'default')
-         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
-        "INSERT INTO crm_activities (id, customer_id, opportunity_id, kind, subject, due_at, owner_id, tenant_id)
-         VALUES ('a1', 'c1', 'o1', 'meeting', 'Kickoff call', '2026-12-01', 'admin', 'default')
-         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
-        "INSERT INTO crm_products (id, sku, name, price, unit, owner_id, dept_id, tenant_id)
-         VALUES ('p1', 'SVC-YEAR', 'Yearly support', 50000, 'yr', 'admin', 'root', 'default')
-         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id",
+/// Idempotent demo rows for one tenant/product scope (run after host
+/// migrations, inside that scope's context).
+pub async fn seed_sample(
+    db: &dyn Executor,
+    tenant_id: &str,
+    tenant_product_id: &str,
+) -> Result<(), String> {
+    let default_statements = [
+        "INSERT INTO crm_customers (id, name, industry, owner_id, dept_id, status, tenant_id, tenant_product_id)
+         VALUES ('c1', 'Acme Manufacturing', 'manufacturing', 'admin', 'root', 'active', $1, $2)
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id,
+           tenant_product_id = EXCLUDED.tenant_product_id",
+        "INSERT INTO crm_contacts (id, customer_id, name, phone, email, owner_id, dept_id, tenant_id, tenant_product_id)
+         VALUES ('ct1', 'c1', 'Alice Chen', '13800000000', 'alice@acme.example', 'admin', 'root', $1, $2)
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id,
+           tenant_product_id = EXCLUDED.tenant_product_id",
+        "INSERT INTO crm_opportunities (id, customer_id, title, amount, stage, owner_id, dept_id, tenant_id, tenant_product_id)
+         VALUES ('o1', 'c1', 'Annual maintenance', 120000, 'propose', 'admin', 'root', $1, $2)
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id,
+           tenant_product_id = EXCLUDED.tenant_product_id",
+        "INSERT INTO crm_activities (id, customer_id, opportunity_id, kind, subject, due_at, owner_id, tenant_id, tenant_product_id)
+         VALUES ('a1', 'c1', 'o1', 'meeting', 'Kickoff call', '2026-12-01', 'admin', $1, $2)
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id,
+           tenant_product_id = EXCLUDED.tenant_product_id",
+        "INSERT INTO crm_products (id, sku, name, price, unit, owner_id, dept_id, tenant_id, tenant_product_id)
+         VALUES ('p1', 'SVC-YEAR', 'Yearly support', 50000, 'yr', 'admin', 'root', $1, $2)
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id,
+           tenant_product_id = EXCLUDED.tenant_product_id",
     ];
-    for sql in stmts {
-        db.execute(Statement::new(sql, vec![]))
-            .await
-            .map_err(|e| e.to_string())?;
+    let tenant_b_statements = [
+        "INSERT INTO crm_customers (id, name, industry, owner_id, dept_id, status, tenant_id, tenant_product_id)
+         VALUES ('c-tenant-b', 'Tenant B Co', 'services', 'tenant_b_admin', 'root-tenant-b', 'active', $1, $2)
+         ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id,
+           tenant_product_id = EXCLUDED.tenant_product_id",
+    ];
+    let statements: &[&str] = match tenant_id {
+        "default" => &default_statements,
+        "tenant-b" => &tenant_b_statements,
+        _ => &[],
+    };
+    for sql in statements {
+        db.execute(Statement::new(
+            *sql,
+            vec![
+                forge_data::Value::String(tenant_id.to_string()),
+                forge_data::Value::String(tenant_product_id.to_string()),
+            ],
+        ))
+        .await
+        .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -289,6 +312,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             component_key: Some("biz.crm.workbench".into()),
             permission: Some("customers.access".into()),
             menu_type: "menu".into(),
+            surface: Some(MenuSurface::Capability),
             sort: 0,
             owner_id: owner.into(),
             icon: Some("ri:dashboard-line".into()),
@@ -304,6 +328,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             // Directories structure navigation only; codes ride on leaves/buttons.
             permission: None,
             menu_type: "dir".into(),
+            surface: Some(MenuSurface::Capability),
             sort: 30,
             owner_id: owner.into(),
             icon: Some("ri:contacts-line".into()),
@@ -318,6 +343,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             component_key: Some("biz.crm.customers".into()),
             permission: Some("customers.access".into()),
             menu_type: "menu".into(),
+            surface: Some(MenuSurface::Capability),
             sort: 1,
             owner_id: owner.into(),
             icon: Some("ri:user-star-line".into()),
@@ -332,6 +358,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             component_key: Some("biz.crm.contacts".into()),
             permission: Some("contacts.access".into()),
             menu_type: "menu".into(),
+            surface: Some(MenuSurface::Capability),
             sort: 2,
             owner_id: owner.into(),
             icon: Some("ri:contacts-book-line".into()),
@@ -346,6 +373,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             component_key: Some("biz.crm.opportunities".into()),
             permission: Some("opportunities.access".into()),
             menu_type: "menu".into(),
+            surface: Some(MenuSurface::Capability),
             sort: 3,
             owner_id: owner.into(),
             icon: Some("ri:funds-line".into()),
@@ -360,6 +388,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             component_key: Some("biz.crm.activities".into()),
             permission: Some("activities.access".into()),
             menu_type: "menu".into(),
+            surface: Some(MenuSurface::Capability),
             sort: 4,
             owner_id: owner.into(),
             icon: Some("ri:calendar-check-line".into()),
@@ -374,6 +403,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             component_key: Some("biz.crm.products".into()),
             permission: Some("products.access".into()),
             menu_type: "menu".into(),
+            surface: Some(MenuSurface::Capability),
             sort: 5,
             owner_id: owner.into(),
             icon: Some("ri:box-3-line".into()),
@@ -387,7 +417,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Create customer",
         1,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.customers",
         "customers.update",
@@ -395,7 +426,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Update customer",
         2,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.customers",
         "customers.delete",
@@ -403,7 +435,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete customer",
         3,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.contacts",
         "contacts.create",
@@ -411,7 +444,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Create contact",
         1,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.contacts",
         "contacts.update",
@@ -419,7 +453,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Update contact",
         2,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.contacts",
         "contacts.delete",
@@ -427,7 +462,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete contact",
         3,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.opportunities",
         "opportunities.create",
@@ -435,7 +471,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Create opportunity",
         1,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.opportunities",
         "opportunities.update",
@@ -443,7 +480,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Update opportunity",
         2,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.opportunities",
         "opportunities.delete",
@@ -451,7 +489,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete opportunity",
         3,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.activities",
         "activities.create",
@@ -459,7 +498,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Create activity",
         1,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.activities",
         "activities.update",
@@ -467,7 +507,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Update activity",
         2,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.activities",
         "activities.delete",
@@ -475,7 +516,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete activity",
         3,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.products",
         "products.create",
@@ -483,7 +525,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Create product",
         1,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.products",
         "products.update",
@@ -491,7 +534,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Update product",
         2,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus.push(button_seed(
         "biz.crm.products",
         "products.delete",
@@ -499,7 +543,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete product",
         3,
         owner,
-    ));
+            MenuSurface::Capability,
+        ));
     menus
 }
 

@@ -149,6 +149,29 @@ struct CompositeAuth {
     tenant_mode: TenantMode,
 }
 
+/// Effective permission codes for an API key: the key never exceeds its actor.
+///
+/// Empty scopes inherit the actor's grants; otherwise the scopes are intersected
+/// with the actor's materialized grants and a key entirely outside them is
+/// rejected instead of silently downgraded to no access.
+pub fn api_key_permissions<'a>(
+    actor_grants: &'a [String],
+    scopes: &'a [String],
+) -> Result<Vec<String>, &'static str> {
+    if scopes.is_empty() {
+        return Ok(actor_grants.to_vec());
+    }
+    let effective: Vec<String> = scopes
+        .iter()
+        .filter(|code| actor_grants.contains(code))
+        .cloned()
+        .collect();
+    if effective.is_empty() {
+        return Err("api key scope outside actor grants");
+    }
+    Ok(effective)
+}
+
 impl AuthGateway for CompositeAuth {
     fn login<'a>(&'a self, username: &'a str, password: &'a str) -> AuthFuture<'a, SessionRecord> {
         self.sessions.login(username, password)
@@ -194,10 +217,12 @@ impl AuthGateway for CompositeAuth {
                 if user.deleted || user.status != UserStatus::Active {
                     return Err(AuthError::Unauthorized("api key actor inactive"));
                 }
-                let mut permissions = meta.scopes.clone();
-                if permissions.is_empty() {
-                    permissions = user.permissions.clone();
-                }
+                // A key never exceeds its actor: the scopes are intersected with
+                // the account's materialized grants (shell ∩ roles), so a stale
+                // or over-broad scope cannot widen authority. Empty scopes mean
+                // "inherit the actor's grants".
+                let permissions = api_key_permissions(&user.permissions, &meta.scopes)
+                    .map_err(AuthError::Unauthorized)?;
                 let mut account = user;
                 account.permissions = permissions;
                 ensure_tenant_attr(&mut account, self.tenant_mode);
@@ -215,17 +240,18 @@ impl AuthGateway for CompositeAuth {
                         forge_auth::TenantBinding::Global
                     }
                 };
-                let session = SessionRecord {
-                    session_id: format!("apikey:{}", meta.id),
-                    user_id: account.id.clone(),
-                    permissions: account.permissions.clone(),
-                    perm_version: account.perm_version,
-                    entry_id: Some("admin".into()),
-                    created_at_unix: unix_now(),
-                    expires_at_unix: meta.expires_at,
+                let session = SessionRecord::build(
+                    format!("apikey:{}", meta.id),
+                    account.id.clone(),
+                    account.permissions.clone(),
+                    account.perm_version,
+                    Some("admin".into()),
+                    unix_now(),
+                    meta.expires_at,
                     tenant,
-                product_id: None,
-                };
+                    None,
+                )
+                .map_err(forge_auth::AuthError::Message)?;
                 return Ok((session, account, identity));
             }
             let (session, mut account, mut identity) = self.sessions.authenticate(token).await?;
@@ -242,5 +268,36 @@ impl AuthGateway for CompositeAuth {
             return Box::pin(async { Ok(()) });
         }
         self.sessions.logout(session_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::api_key_permissions;
+
+    fn codes(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_string()).collect()
+    }
+
+    #[test]
+    fn scopes_are_capped_by_the_actor_grants() {
+        let actor = codes(&["system.user.access", "orders.access"]);
+        // A narrower key stays narrower.
+        assert_eq!(
+            api_key_permissions(&actor, &codes(&["orders.access"])).unwrap(),
+            codes(&["orders.access"])
+        );
+        // A broader key is capped, not granted.
+        assert_eq!(
+            api_key_permissions(&actor, &codes(&["orders.access", "system.role.update"])).unwrap(),
+            codes(&["orders.access"])
+        );
+        // Empty scopes inherit the actor.
+        assert_eq!(api_key_permissions(&actor, &[]).unwrap(), actor);
+        // Entirely outside the actor → rejected, never silently empty.
+        assert_eq!(
+            api_key_permissions(&actor, &codes(&["system.role.update"])).unwrap_err(),
+            "api key scope outside actor grants"
+        );
     }
 }

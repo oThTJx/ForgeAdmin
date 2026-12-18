@@ -26,10 +26,12 @@ impl TenantStore for MemoryCatalog {
         Box::pin(async move {
             let g = self.inner.lock().expect("poison");
             let mut ids: Vec<String> = g
-                .tenant_products
+                .tenant_product_instances
                 .iter()
-                .filter(|(tenant, _)| tenant == &tenant_id)
-                .map(|(_, product)| product.clone())
+                .filter(|row| {
+                    row.tenant_id == tenant_id && row.status == TenantProductStatus::Active
+                })
+                .map(|row| row.product_id.clone())
                 .collect();
             ids.sort();
             Ok(ids)
@@ -38,9 +40,55 @@ impl TenantStore for MemoryCatalog {
     fn list_all_tenant_products(&self) -> CatalogFuture<'_, Vec<(String, String)>> {
         Box::pin(async move {
             let g = self.inner.lock().expect("poison");
-            let mut rows = g.tenant_products.clone();
+            let mut rows: Vec<(String, String)> = g
+                .tenant_product_instances
+                .iter()
+                .filter(|row| row.status == TenantProductStatus::Active)
+                .map(|row| (row.tenant_id.clone(), row.product_id.clone()))
+                .collect();
             rows.sort();
             Ok(rows)
+        })
+    }
+    fn list_tenant_product_instances(
+        &self,
+        tenant_id: String,
+    ) -> CatalogFuture<'_, Vec<TenantProductInstance>> {
+        Box::pin(async move {
+            let g = self.inner.lock().expect("poison");
+            let mut rows: Vec<TenantProductInstance> = g
+                .tenant_product_instances
+                .iter()
+                .filter(|row| row.tenant_id == tenant_id)
+                .cloned()
+                .collect();
+            rows.sort_by(|a, b| a.product_id.cmp(&b.product_id));
+            Ok(rows)
+        })
+    }
+    fn get_tenant_product_instance(
+        &self,
+        tenant_id: String,
+        product_id: String,
+    ) -> CatalogFuture<'_, Option<TenantProductInstance>> {
+        Box::pin(async move {
+            let g = self.inner.lock().expect("poison");
+            Ok(g.tenant_product_instances
+                .iter()
+                .find(|row| row.tenant_id == tenant_id && row.product_id == product_id)
+                .cloned())
+        })
+    }
+    fn get_tenant_product_instance_by_id(
+        &self,
+        id: String,
+    ) -> CatalogFuture<'_, Option<TenantProductInstance>> {
+        Box::pin(async move {
+            let g = self.inner.lock().expect("poison");
+            Ok(g.tenant_product_instances
+                .iter()
+                .find(|row| row.id == id)
+                .cloned())
         })
     }
     fn update_tenant_with_products(
@@ -51,16 +99,21 @@ impl TenantStore for MemoryCatalog {
         Box::pin(async move {
             let mut g = self.inner.lock().expect("poison");
             g.tenants.insert(tenant.id.clone(), tenant.clone());
-            g.tenant_products.retain(|(tid, _)| tid != &tenant.id);
-            for product in &product_ids {
-                g.tenant_products.push((tenant.id.clone(), product.clone()));
-            }
+            reconcile_memory_instances(
+                &mut g.tenant_product_instances,
+                &tenant.id,
+                &product_ids,
+                (now_unix_secs() as i64).saturating_mul(1000),
+            );
             Ok(())
         })
     }
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
-            self.inner.lock().expect("poison").tenants.remove(&id);
+            let mut g = self.inner.lock().expect("poison");
+            g.tenants.remove(&id);
+            g.tenant_product_instances
+                .retain(|row| row.tenant_id != id);
             Ok(())
         })
     }
@@ -73,16 +126,18 @@ impl TenantStore for MemoryCatalog {
         Box::pin(async move {
             // One lock: the tenant row, its products, the root department and
             // the bootstrap membership land together or not at all. No role row
-            // is issued: a tenant's roles come from the product system-role sync
-            // and from in-product business roles.
+            // is issued: the built-in Owner role and in-product business roles carry
+            // the tenant's authority.
             let mut g = self.inner.lock().expect("poison");
             let tenant_id = tenant.id.clone();
             let now = now_unix_secs();
             g.tenants.insert(tenant_id.clone(), tenant.clone());
-            g.tenant_products.retain(|(tid, _)| tid != &tenant_id);
-            for product in &product_ids {
-                g.tenant_products.push((tenant_id.clone(), product.clone()));
-            }
+            reconcile_memory_instances(
+                &mut g.tenant_product_instances,
+                &tenant_id,
+                &product_ids,
+                (now as i64).saturating_mul(1000),
+            );
 
             let root_dept_id = if tenant_id == forge_kernel::core::SINGLE_TENANT_ID {
                 "root".to_string()
@@ -95,6 +150,7 @@ impl TenantStore for MemoryCatalog {
                 name: "Root".into(),
                 sort: 0,
                 status: "active".into(),
+                data_scope: RoleScope::Tenant,
                 tenant_id: Some(tenant_id.clone()),
             });
 
@@ -130,5 +186,40 @@ impl TenantStore for MemoryCatalog {
                 bootstrap_membership,
             })
         })
+    }
+}
+
+fn reconcile_memory_instances(
+    rows: &mut Vec<TenantProductInstance>,
+    tenant_id: &str,
+    product_ids: &[String],
+    now_ms: i64,
+) {
+    for row in rows.iter_mut() {
+        if row.tenant_id == tenant_id
+            && !product_ids.iter().any(|id| id == &row.product_id)
+            && row.status != TenantProductStatus::Uninstalled
+        {
+            row.status = TenantProductStatus::Uninstalled;
+            row.updated_at_unix_ms = now_ms;
+        }
+    }
+    for product_id in product_ids {
+        if let Some(row) = rows
+            .iter_mut()
+            .find(|row| row.tenant_id == tenant_id && row.product_id == *product_id)
+        {
+            row.status = TenantProductStatus::Active;
+            row.updated_at_unix_ms = now_ms;
+        } else {
+            rows.push(TenantProductInstance {
+                id: tenant_product_instance_id(tenant_id, product_id),
+                tenant_id: tenant_id.to_string(),
+                product_id: product_id.clone(),
+                status: TenantProductStatus::Active,
+                assigned_at_unix_ms: now_ms,
+                updated_at_unix_ms: now_ms,
+            });
+        }
     }
 }

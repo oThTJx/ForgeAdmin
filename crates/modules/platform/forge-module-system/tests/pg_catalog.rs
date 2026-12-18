@@ -6,6 +6,7 @@
 use forge_data_postgres::PgDatabase;
 use forge_module_system::{
     DataScope, DeptRecord, DictItemRecord, DictTypeRecord, LoginLogRecord, MenuRecord, PgCatalog,
+    RoleScope,
     RoleRecord, RoleStatus,
 };
 
@@ -124,6 +125,7 @@ async fn pg_catalog_roundtrip() {
         name: "T dept".into(),
         sort: 0,
         status: "active".into(),
+        data_scope: RoleScope::Tenant,
         tenant_id: Some("tenant-a".into()),
     })
     .await
@@ -144,6 +146,8 @@ async fn pg_catalog_roundtrip() {
         id: "t-dtype".into(),
         code: "t_dict".into(),
         name: "T dict".into(),
+        data_scope: RoleScope::Tenant,
+        tenant_id: Some("tenant-a".into()),
     })
     .await
     .expect("dict type");
@@ -151,9 +155,11 @@ async fn pg_catalog_roundtrip() {
         id: "t-ditem".into(),
         type_code: "t_dict".into(),
         label: "One".into(),
-        label_i18n: Default::default(),
         value: "1".into(),
         sort: 0,
+        data_scope: RoleScope::Tenant,
+        tenant_id: Some("tenant-a".into()),
+        ..Default::default()
     })
     .await
     .expect("dict item");
@@ -184,6 +190,8 @@ async fn pg_catalog_roundtrip() {
         message: "ok".into(),
         at_unix: forge_auth::unix_now(),
         entry: Some("admin".into()),
+        data_scope: RoleScope::Tenant,
+        tenant_id: Some(forge_kernel::core::SINGLE_TENANT_ID.into()),
     })
     .await
     .expect("login log");

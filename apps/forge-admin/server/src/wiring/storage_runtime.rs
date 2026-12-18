@@ -1,6 +1,7 @@
 //! Storage provider registry lifecycle.
 
 use crate::wiring::integration_drivers::{build_local_from_defaults, build_s3_from_vault};
+use forge_module_integrations::ConnectionScope;
 use crate::wiring::integrations_runtime::IntegrationsRuntime;
 use forge_contracts::storage::{ObjectKey, ObjectStore, ObjectStoreError};
 use forge_storage::ObjectStoreRegistry;
@@ -25,13 +26,14 @@ impl IntegrationsRuntime {
     pub async fn ensure_default_storage_provider(&self) -> Result<(), String> {
         let has_storage = self
             .store
-            .list()
+            .list(&ConnectionScope::Deployment)
             .await?
             .iter()
             .any(|row| row.kind == "storage");
         if !has_storage {
             self.store
                 .upsert(
+                    &ConnectionScope::Deployment,
                     "local",
                     "storage",
                     true,
@@ -47,7 +49,7 @@ impl IntegrationsRuntime {
     pub async fn apply_all_storage_providers(&self) -> Result<(), String> {
         let mut rows = self
             .store
-            .list()
+            .list(&ConnectionScope::Deployment)
             .await?
             .into_iter()
             .filter(|row| row.kind == "storage")
@@ -105,7 +107,12 @@ impl IntegrationsRuntime {
             .active()
             .is_ok_and(|active| active.backend.provider == row.provider_key)
         {
-            let fallback = self.store.list().await?.into_iter().find(|candidate| {
+            let fallback = self
+                .store
+                .list(&ConnectionScope::Deployment)
+                .await?
+                .into_iter()
+                .find(|candidate| {
                 candidate.kind == "storage"
                     && candidate.enabled
                     && candidate.provider_key != row.provider_key

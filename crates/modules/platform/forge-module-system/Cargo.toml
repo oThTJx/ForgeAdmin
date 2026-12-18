@@ -24,6 +24,8 @@ forge-contracts = { workspace = true }
 forge-module-system-api = { workspace = true }
 forge-module-messaging-api = { workspace = true }
 forge-auth = { workspace = true, features = ["web"] }
+forge-auth-oidc = { workspace = true }
+forge-auth-saml = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-web-axum = { workspace = true }
 axum = { workspace = true }
@@ -47,6 +49,12 @@ sysinfo = "0.36.1"
 hmac = "0.12"
 sha2 = "0.10"
 rand_core = "0.6"
+jsonwebtoken = "9"
+reqwest = { workspace = true, features = ["blocking", "json"] }
+tokio = { workspace = true, features = ["rt", "sync"] }
+rsa = { version = "0.9", features = ["pem"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tower = { workspace = true }
+jsonwebtoken = "9"

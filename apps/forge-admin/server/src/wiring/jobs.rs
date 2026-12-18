@@ -13,6 +13,7 @@ use forge_module_storage::{
     PurgeDeletedFilesJob, ReapUploadIntentsJob, SharedStorage, PURGE_DELETED_JOB, REAP_INTENTS_JOB,
 };
 use forge_module_system::SharedUsers;
+use forge_module_system::{PgCatalog, SharedCatalog};
 use forge_module_task::{
     JobAdminState, PgScheduleStore, PurgeDeadLettersJob, PurgeJobRunsJob, ScheduleStore,
     SharedJobAdmin, RETENTION_JOB_NAME, RUN_RETENTION_JOB_NAME,
@@ -63,6 +64,7 @@ pub async fn build(
     config: &AppConfig,
     job_queue: Arc<dyn JobQueue>,
     storage: Option<(SharedStorage, SharedAudit)>,
+    system: Option<(Arc<PgCatalog>, SharedCatalog)>,
 ) -> Result<JobsBundle, String> {
     let mut has_demo_echo = false;
     let mut has_messaging_redispatch = false;
@@ -184,6 +186,67 @@ pub async fn build(
         serde_json::json!({ "older_than_secs": 7 * 24 * 3600 }),
     )
     .await;
+
+    if let Some((pg_catalog, system_catalog)) = system {
+        use crate::ops::{
+            PgTenantProjection, PgTenantPurge, TenantProjectionJob, TenantPurgeJob, READ_MODEL_JOB,
+            TENANT_PURGE_JOB,
+        };
+        let projection = Arc::new(PgTenantProjection::new(
+            pg_catalog,
+            system_catalog.clone(),
+        ));
+        handlers.entries.push(JobHandlerEntry {
+            definition: JobDefinition::new(READ_MODEL_JOB)
+                .permission("system.tenant.access")
+                .retryable(true),
+            handler: Arc::new(TenantProjectionJob::new(projection)),
+        });
+        let retention_days = std::env::var("FORGE_TENANT_RETENTION_DAYS")
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .filter(|value| *value > 0)
+            .unwrap_or(30);
+        let apply = matches!(
+            std::env::var("FORGE_TENANT_PURGE_APPLY")
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase()
+                .as_str(),
+            "1" | "true" | "yes"
+        );
+        handlers.entries.push(JobHandlerEntry {
+            definition: JobDefinition::new(TENANT_PURGE_JOB)
+                .permission("system.tenant.delete")
+                .retryable(false),
+            handler: Arc::new(TenantPurgeJob::new(
+                Arc::new(PgTenantPurge::new(system_catalog)),
+                retention_days,
+                apply,
+            )),
+        });
+        ensure_schedule(
+            &schedule_store,
+            &existing_schedules,
+            role_plan.scheduler,
+            "system.read_model.project.10min",
+            READ_MODEL_JOB,
+            "*/10 * * * *",
+            serde_json::json!({}),
+        )
+        .await;
+        // Dry-run unless FORGE_TENANT_PURGE_APPLY opts into deletion.
+        ensure_schedule(
+            &schedule_store,
+            &existing_schedules,
+            role_plan.scheduler,
+            "system.tenant.purge.daily",
+            TENANT_PURGE_JOB,
+            "0 5 * * *",
+            serde_json::json!({}),
+        )
+        .await;
+    }
 
     #[cfg(feature = "agent-run")]
     {

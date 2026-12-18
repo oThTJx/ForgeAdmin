@@ -1562,6 +1562,7 @@ dependencies = [
  "forge-analytics",
  "forge-assembly",
  "forge-auth",
+ "forge-auth-oidc",
  "forge-compose",
  "forge-contracts",
  "forge-data",
@@ -1589,6 +1590,7 @@ dependencies = [
  "forge-module-member",
  "forge-module-messaging",
  "forge-module-messaging-api",
+ "forge-module-messaging-business",
  "forge-module-payment",
  "forge-module-payment-api",
  "forge-module-settings",
@@ -1608,6 +1610,7 @@ dependencies = [
  "forge-web-axum",
  "futures-util",
  "http",
+ "ipnet",
  "reqwest",
  "serde",
  "serde_json",
@@ -1922,7 +1925,12 @@ dependencies = [
  "forge-data",
  "forge-data-postgres",
  "forge-kernel",
+ "hex",
+ "hmac 0.12.1",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
  "thiserror",
  "tokio",
  "tracing",
@@ -2344,6 +2352,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-module-messaging-business"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "forge-admin-runtime",
+ "forge-assembly",
+ "forge-auth",
+ "forge-data",
+ "forge-kernel",
+ "forge-web-axum",
+ "http",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "forge-module-payment"
 version = "0.1.0"
 dependencies = [
@@ -2388,6 +2415,7 @@ dependencies = [
 name = "forge-module-settings"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm 0.10.3",
  "async-trait",
  "axum",
  "forge-admin-runtime",
@@ -2400,6 +2428,7 @@ dependencies = [
  "http",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror",
  "tokio",
  "tracing",
@@ -2449,6 +2478,8 @@ dependencies = [
  "forge-admin-runtime",
  "forge-assembly",
  "forge-auth",
+ "forge-auth-oidc",
+ "forge-auth-saml",
  "forge-contracts",
  "forge-data-postgres",
  "forge-kernel",
@@ -2458,15 +2489,19 @@ dependencies = [
  "hmac 0.12.1",
  "http",
  "image",
+ "jsonwebtoken",
  "rand 0.8.8",
  "rand_core 0.6.4",
  "redis",
+ "reqwest",
+ "rsa 0.9.10",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
  "sysinfo",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -2595,9 +2630,12 @@ dependencies = [
 name = "forge-secret"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm 0.10.3",
  "async-trait",
+ "base64 0.23.1",
  "forge-config",
  "forge-kernel",
+ "rand_core 0.6.4",
  "serde",
  "thiserror",
  "tokio",
@@ -5123,6 +5161,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "encoding_rs",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "h2",

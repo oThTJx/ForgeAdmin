@@ -1,5 +1,5 @@
 use crate::gateway::{shared_auth, SharedAuth};
-use crate::middleware::{session_credential_from_headers, AuthSession};
+use crate::middleware::{session_credential_from_headers, AuthSession, EffectivePermissions};
 use crate::session::MemorySessionStore;
 use crate::user::{MemoryUserDirectory, UserAccount};
 use crate::AuthService;
@@ -36,7 +36,22 @@ impl CurrentUser {
             identity: session.identity.clone(),
             tenant: session.session.tenant.clone(),
             product_id: session.session.product_id.clone(),
+            effective_permissions: None,
         }
+    }
+
+    /// Trusted tenant-product instance bound to this session (product shell).
+    pub fn tenant_product_id(&self) -> Option<&str> {
+        forge_kernel::core::attrs_tenant_product(&self.identity.attrs)
+            .or_else(|| forge_kernel::core::attrs_tenant_product(&self.user.attrs))
+    }
+
+    /// Request-scoped effective codes, falling back to the account snapshot for
+    /// API-key / pre-layer callers.
+    pub fn permission_codes(&self) -> &[String] {
+        self.effective_permissions
+            .as_deref()
+            .unwrap_or(self.user.permissions.as_slice())
     }
 }
 
@@ -50,6 +65,10 @@ pub struct CurrentUser {
     pub tenant: crate::session::TenantBinding,
     /// Bound product (session scope), if any.
     pub product_id: Option<String>,
+    /// Request-scoped shell ∩ grants permission codes. When `Some`, all
+    /// `has_permission` / `require_permission` checks read this set instead of
+    /// the account/session snapshot (design §5.2).
+    pub effective_permissions: Option<Vec<String>>,
 }
 
 /// Outcome of the Admin route product-scope gate.
@@ -62,15 +81,15 @@ pub enum ProductScopeDecision {
 
 /// Decide whether a principal may call `path` given its product's allowlist.
 ///
-/// A session without a bound product must be sent to the product picker; a bound
-/// product allows exactly the route prefixes its applications declare.
+/// Control / tenant_base sessions (no `product_id`) are not product-scoped.
+/// A bound product allows exactly the route prefixes its applications declare.
 pub fn evaluate_product_scope(
     user: &CurrentUser,
     path: &str,
     allowed_prefixes: &[String],
 ) -> ProductScopeDecision {
     if user.product_id.is_none() {
-        return ProductScopeDecision::SelectionRequired;
+        return ProductScopeDecision::Allow;
     }
     let allowed = allowed_prefixes
         .iter()
@@ -83,8 +102,12 @@ pub fn evaluate_product_scope(
 }
 
 /// True when the principal's permission set covers `code` (wildcards included).
+///
+/// Prefers request-scoped [`CurrentUser::effective_permissions`] when present
+/// (shell RBAC). Falls back to the account snapshot for API Key / pre-layer
+/// callers so their behaviour stays bit-identical.
 pub fn has_permission(user: &CurrentUser, code: &str) -> bool {
-    permissions_grant(user.user.permissions.iter().map(String::as_str), code)
+    permissions_grant(user.permission_codes().iter().map(String::as_str), code)
 }
 
 /// Fail-closed guard for Admin handlers.
@@ -111,7 +134,11 @@ where
             .get::<AuthSession>()
             .cloned()
             .ok_or_else(|| WebError::Unauthorized("missing authenticated session".into()))?;
-        Ok(CurrentUser::from_auth_session(&attached))
+        let mut user = CurrentUser::from_auth_session(&attached);
+        if let Some(EffectivePermissions(perms)) = parts.extensions.get::<EffectivePermissions>() {
+            user.effective_permissions = Some(perms.clone());
+        }
+        Ok(user)
     }
 }
 
@@ -155,6 +182,7 @@ mod tests {
             identity: Identity::default(),
             tenant: crate::session::TenantBinding::single_default(),
             product_id: None,
+            effective_permissions: None,
         }
     }
 
@@ -165,16 +193,16 @@ mod tests {
     }
 
     #[test]
-    fn platform_admin_still_needs_a_product_binding() {
+    fn control_or_tenant_base_skips_product_allowlist() {
         let mut admin = user(None);
         admin.user.is_super_admin = true;
         assert_eq!(
             evaluate_product_scope(&admin, "/admin/tenants", &[]),
-            ProductScopeDecision::SelectionRequired
+            ProductScopeDecision::Allow
         );
         let allowed = vec!["/admin/tenants".to_string()];
         assert_eq!(
-            evaluate_product_scope(&user(Some("platform.console")), "/admin/tenants", &allowed),
+            evaluate_product_scope(&user(Some("commerce.suite")), "/admin/tenants", &allowed),
             ProductScopeDecision::Allow
         );
     }
@@ -194,10 +222,10 @@ mod tests {
     }
 
     #[test]
-    fn unbound_requires_selection() {
+    fn unbound_shell_is_not_product_gated() {
         assert_eq!(
             evaluate_product_scope(&user(None), "/admin/users", &[]),
-            ProductScopeDecision::SelectionRequired
+            ProductScopeDecision::Allow
         );
     }
 
@@ -214,7 +242,11 @@ mod tests {
     fn segment_boundary_is_respected() {
         let allowed = vec!["/admin/users".to_string()];
         assert_eq!(
-            evaluate_product_scope(&user(Some("commerce.suite")), "/admin/users-archive", &allowed),
+            evaluate_product_scope(
+                &user(Some("commerce.suite")),
+                "/admin/users-archive",
+                &allowed
+            ),
             ProductScopeDecision::Denied
         );
     }
@@ -241,5 +273,13 @@ mod tests {
             require_permission(&principal(&["notes.access"]), "notes.publish"),
             Err(WebError::Forbidden(_))
         ));
+    }
+
+    #[test]
+    fn effective_permissions_override_account_snapshot() {
+        let mut u = principal(&["notes.access"]);
+        u.effective_permissions = Some(vec!["notes.publish".into()]);
+        assert!(require_permission(&u, "notes.publish").is_ok());
+        assert!(require_permission(&u, "notes.access").is_err());
     }
 }

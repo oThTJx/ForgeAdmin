@@ -9,6 +9,7 @@ impl DistributorService for MemoryMemberDistribution {
         tenant_id: &str,
         member_id: &str,
     ) -> Result<Distributor, ApiError> {
+        let scoped = self.scoped();
         if member_id.trim().is_empty() {
             return Err(ApiError::Invalid("member_id required".into()));
         }
@@ -17,10 +18,10 @@ impl DistributorService for MemoryMemberDistribution {
             return Err(ApiError::Conflict("distribution is disabled".into()));
         }
         let default_level = {
-            let levels = self.levels.lock().expect("levels");
+            let levels = scoped.levels.lock().expect("levels");
             crate::policy::default_level_for(&levels, tenant_id).map(|row| row.id.clone())
         };
-        let mut members = self.members.lock().expect("members");
+        let mut members = scoped.members.lock().expect("members");
         if let Some(existing) = members.get(&(tenant_id.to_string(), member_id.to_string())) {
             return Ok(existing.clone());
         }
@@ -56,6 +57,7 @@ impl DistributorService for MemoryMemberDistribution {
         member_id: &str,
         invite_code: &str,
     ) -> Result<Distributor, ApiError> {
+        let scoped = self.scoped();
         let rule = self.rule(tenant_id).await?;
         if !rule.enabled {
             return Err(ApiError::Conflict("distribution is disabled".into()));
@@ -64,10 +66,10 @@ impl DistributorService for MemoryMemberDistribution {
         if code.is_empty() {
             return Err(ApiError::Invalid("invite_code required".into()));
         }
-        let levels = self.levels.lock().expect("levels").clone();
+        let levels = scoped.levels.lock().expect("levels").clone();
         let default_level = default_level_for(&levels, tenant_id).map(|row| row.id.clone());
         let (distributor, inviter, newly_bound, chain) = {
-            let mut members = self.members.lock().expect("members");
+            let mut members = scoped.members.lock().expect("members");
             let inviter = members
                 .values()
                 .find(|row| {
@@ -160,9 +162,7 @@ impl DistributorService for MemoryMemberDistribution {
                 if steps >= rule.max_depth {
                     break;
                 }
-                cursor = self
-                    .members
-                    .lock()
+                cursor = scoped.members.lock()
                     .expect("members")
                     .get(&(tenant_id.to_string(), current.clone()))
                     .and_then(|row| row.inviter_id.clone());
@@ -179,12 +179,14 @@ impl DistributorService for MemoryMemberDistribution {
         tenant_id: &str,
         member_id: &str,
     ) -> Result<Option<Distributor>, ApiError> {
-        Ok(self
+        let scoped = self.scoped();
+        let found = scoped
             .members
             .lock()
             .expect("members")
             .get(&(tenant_id.to_string(), member_id.to_string()))
-            .cloned())
+            .cloned();
+        Ok(found)
     }
 
     async fn overview(
@@ -192,6 +194,7 @@ impl DistributorService for MemoryMemberDistribution {
         tenant_id: &str,
         member_id: &str,
     ) -> Result<DistributionOverview, ApiError> {
+        let scoped = self.scoped();
         self.release_due(now_ms()).await?;
         let distributor = self
             .distributor(tenant_id, member_id)
@@ -199,7 +202,7 @@ impl DistributorService for MemoryMemberDistribution {
             .ok_or(ApiError::NotFound)?;
         let rule = self.rule(tenant_id).await?;
         let (level, next_level) = {
-            let levels = self.levels.lock().expect("levels");
+            let levels = scoped.levels.lock().expect("levels");
             let current = crate::policy::level_for_member(&levels, &distributor).cloned();
             let next = current.as_ref().and_then(|current| {
                 levels
@@ -212,9 +215,7 @@ impl DistributorService for MemoryMemberDistribution {
             });
             (current, next)
         };
-        let account = self
-            .accounts
-            .lock()
+        let account = scoped.accounts.lock()
             .expect("accounts")
             .get(&(tenant_id.to_string(), member_id.to_string()))
             .cloned()
@@ -228,9 +229,7 @@ impl DistributorService for MemoryMemberDistribution {
                 updated_at_unix_ms: now_ms(),
             });
         let team = self.team(tenant_id, member_id, rule.max_depth).await?;
-        let direct_count = self
-            .members
-            .lock()
+        let direct_count = scoped.members.lock()
             .expect("members")
             .values()
             .filter(|row| {
@@ -262,10 +261,11 @@ impl MemoryMemberDistribution {
         reward_cents: i64,
         frozen_days: i64,
     ) -> Result<(), ApiError> {
+        let scoped = self.scoped();
         if reward_cents <= 0 {
             return Ok(());
         }
-        let mut commissions = self.commissions.lock().expect("commissions");
+        let mut commissions = scoped.commissions.lock().expect("commissions");
         if commissions.iter().any(|row| {
             row.tenant_id == tenant_id
                 && row.source_module == "distribution"
@@ -302,7 +302,7 @@ impl MemoryMemberDistribution {
             created_at_unix_ms: now,
             updated_at_unix_ms: now,
         };
-        let mut accounts = self.accounts.lock().expect("accounts");
+        let mut accounts = scoped.accounts.lock().expect("accounts");
         let account = account_for(&mut accounts, tenant_id, inviter_id);
         if frozen {
             account.frozen_cents += reward_cents;
@@ -311,7 +311,7 @@ impl MemoryMemberDistribution {
         }
         account.version += 1;
         account.updated_at_unix_ms = now;
-        self.ledger
+        scoped.ledger
             .lock()
             .expect("ledger")
             .push(DistributionLedgerEntry {

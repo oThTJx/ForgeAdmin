@@ -4,7 +4,7 @@
 mod support;
 
 use forge_kernel::core::IdempotencyKey;
-use forge_kernel::core::{ActorKind, Identity, ModuleContext};
+use forge_kernel::core::{ActorKind, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
     DeliveryListFilter, DeliveryRecord, KindDispatchDirectory,
     MapRecipientDirectory, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
@@ -55,7 +55,7 @@ fn ctx() -> ModuleContext {
             attrs: Default::default(),
             perm_version: 1,
         },
-        tenant: None,
+        tenant: Some(TenantId::new("default").expect("valid tenant")),
         trace_id: "test".into(),
         actor: ActorKind::User,
     }
@@ -188,6 +188,7 @@ async fn notify_recipient_writes_member_inbox_and_member_delivery() {
         recipient: Recipient {
             kind: RecipientKind::Member,
             id: "m1".into(),
+            data_scope: forge_module_messaging_api::InboxDataScope::Tenant,
             tenant_id: "default".into(),
         },
         title: "Hi".into(),
@@ -210,6 +211,7 @@ async fn notify_recipient_writes_member_inbox_and_member_delivery() {
             &Recipient {
                 kind: RecipientKind::Member,
                 id: "m1".into(),
+                data_scope: forge_module_messaging_api::InboxDataScope::Tenant,
                 tenant_id: "default".into(),
             },
             forge_module_messaging::InboxFilter::page(0, 10),

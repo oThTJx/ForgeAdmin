@@ -11,6 +11,7 @@ impl WithdrawalService for MemoryMemberDistribution {
         account_name: &str,
         account_no: &str,
     ) -> Result<Withdrawal, ApiError> {
+        let scoped = self.scoped();
         self.release_due(now_ms()).await?;
         let rule = self.rule(tenant_id).await?;
         if !rule.enabled {
@@ -25,8 +26,8 @@ impl WithdrawalService for MemoryMemberDistribution {
         {
             return Err(ApiError::Invalid("withdraw account required".into()));
         }
-        let mut withdrawals = self.withdrawals.lock().expect("withdrawals");
-        let mut accounts = self.accounts.lock().expect("accounts");
+        let mut withdrawals = scoped.withdrawals.lock().expect("withdrawals");
+        let mut accounts = scoped.accounts.lock().expect("accounts");
         let account = account_for(&mut accounts, tenant_id, member_id);
         if account.available_cents < amount_cents {
             return Err(ApiError::Conflict(
@@ -54,7 +55,7 @@ impl WithdrawalService for MemoryMemberDistribution {
         account.available_cents -= amount_cents;
         account.version += 1;
         account.updated_at_unix_ms = now_ms();
-        self.ledger
+        scoped.ledger
             .lock()
             .expect("ledger")
             .push(DistributionLedgerEntry {
@@ -73,9 +74,8 @@ impl WithdrawalService for MemoryMemberDistribution {
     }
 
     async fn withdrawals(&self, filter: WithdrawalFilter) -> Result<Vec<Withdrawal>, ApiError> {
-        let mut rows: Vec<Withdrawal> = self
-            .withdrawals
-            .lock()
+        let scoped = self.scoped();
+        let mut rows: Vec<Withdrawal> = scoped.withdrawals.lock()
             .expect("withdrawals")
             .values()
             .filter(|row| {
@@ -115,7 +115,8 @@ impl WithdrawalService for MemoryMemberDistribution {
         operator: &str,
         note: Option<&str>,
     ) -> Result<Withdrawal, ApiError> {
-        let mut withdrawals = self.withdrawals.lock().expect("withdrawals");
+        let scoped = self.scoped();
+        let mut withdrawals = scoped.withdrawals.lock().expect("withdrawals");
         let withdrawal = withdrawals
             .get_mut(withdrawal_id)
             .filter(|row| row.tenant_id == tenant_id)
@@ -128,12 +129,12 @@ impl WithdrawalService for MemoryMemberDistribution {
         withdrawal.note = note.map(str::to_string);
         withdrawal.decided_at_unix_ms = Some(now_ms());
         if !approve {
-            let mut accounts = self.accounts.lock().expect("accounts");
+            let mut accounts = scoped.accounts.lock().expect("accounts");
             let account = account_for(&mut accounts, &withdrawal.tenant_id, &withdrawal.member_id);
             account.available_cents += withdrawal.amount_cents;
             account.version += 1;
             account.updated_at_unix_ms = now_ms();
-            self.ledger
+            scoped.ledger
                 .lock()
                 .expect("ledger")
                 .push(DistributionLedgerEntry {
@@ -158,7 +159,8 @@ impl WithdrawalService for MemoryMemberDistribution {
         operator: &str,
         external_ref: &str,
     ) -> Result<Withdrawal, ApiError> {
-        let mut withdrawals = self.withdrawals.lock().expect("withdrawals");
+        let scoped = self.scoped();
+        let mut withdrawals = scoped.withdrawals.lock().expect("withdrawals");
         let withdrawal = withdrawals
             .get_mut(withdrawal_id)
             .filter(|row| row.tenant_id == tenant_id)
@@ -171,7 +173,7 @@ impl WithdrawalService for MemoryMemberDistribution {
         withdrawal.status = "paid".into();
         withdrawal.operator = Some(operator.to_string());
         withdrawal.external_ref = Some(external_ref.to_string());
-        let mut accounts = self.accounts.lock().expect("accounts");
+        let mut accounts = scoped.accounts.lock().expect("accounts");
         let account = account_for(&mut accounts, &withdrawal.tenant_id, &withdrawal.member_id);
         account.withdrawn_cents += withdrawal.amount_cents;
         account.version += 1;

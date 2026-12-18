@@ -41,11 +41,61 @@ pub fn app_key_for_module(module_id: &str) -> Option<String> {
 /// The application an owning module's Admin surfaces belong to.
 ///
 /// - `App` → itself
-/// - `Hosted` → its host application (the first resolvable host)
 /// - `Platform` → [`PLATFORM_APP_KEY`]
 /// - `Internal` → the platform application (infrastructure surfaces; never
 ///   grantable on their own)
 /// - `forge.host.*` → [`PLATFORM_APP_KEY`]
+/// - `Hosted` → error: Hosted owners are capability-owned and have no single
+///   application key; use [`app_keys_for_owner`].
+/// All host application keys for a module/owner: App -> one key, Hosted ->
+/// every declared host key, Platform/Internal -> the platform app key.
+pub fn app_keys_for_owner<F>(module_id: &str, mut describe: F) -> Result<Vec<String>, String>
+where
+    F: FnMut(&str) -> Option<forge_kernel::module::ModuleDescriptor>,
+{
+    if module_id == PLATFORM_MODULE_ID || module_id.starts_with("forge.host.") {
+        return Ok(vec![PLATFORM_APP_KEY.to_string()]);
+    }
+    let Some(descriptor) = describe(module_id) else {
+        return Ok(Vec::new());
+    };
+    match descriptor.module_kind {
+        forge_kernel::module::ModuleKind::Platform
+        | forge_kernel::module::ModuleKind::Internal => Ok(vec![PLATFORM_APP_KEY.to_string()]),
+        forge_kernel::module::ModuleKind::App => Ok(app_key_for_module(module_id)
+            .into_iter()
+            .collect()),
+        forge_kernel::module::ModuleKind::Hosted => {
+            let mut out = Vec::new();
+            for host in &descriptor.hosts {
+                let Some(host_desc) = describe(host.as_str()) else {
+                    return Err(format!(
+                        "hosted owner `{module_id}` host `{host}` is not compiled"
+                    ));
+                };
+                let key = match host_desc.module_kind {
+                    forge_kernel::module::ModuleKind::App => app_key_for_module(host.as_str())
+                        .ok_or_else(|| {
+                            format!("host `{}` derives no application key", host.as_str())
+                        })?,
+                    forge_kernel::module::ModuleKind::Platform => PLATFORM_APP_KEY.to_string(),
+                    _ => {
+                        return Err(format!(
+                            "host `{}` must be App/Platform (chains unsupported)",
+                            host.as_str()
+                        ))
+                    }
+                };
+                if !out.contains(&key) {
+                    out.push(key);
+                }
+            }
+            out.sort();
+            Ok(out)
+        }
+    }
+}
+
 pub fn app_key_for_owner<F>(module_id: &str, mut describe: F) -> Result<Option<String>, String>
 where
     F: FnMut(&str) -> Option<ModuleDescriptor>,
@@ -59,21 +109,9 @@ where
     match descriptor.module_kind {
         ModuleKind::App => Ok(app_key_for_module(module_id)),
         ModuleKind::Platform | ModuleKind::Internal => Ok(Some(PLATFORM_APP_KEY.into())),
-        ModuleKind::Hosted => {
-            for host in &descriptor.hosts {
-                match describe(host.as_str()) {
-                    Some(host_descriptor) => match host_descriptor.module_kind {
-                        ModuleKind::App => return Ok(app_key_for_module(host.as_str())),
-                        ModuleKind::Platform => return Ok(Some(PLATFORM_APP_KEY.into())),
-                        ModuleKind::Hosted | ModuleKind::Internal => continue,
-                    },
-                    None => continue,
-                }
-            }
-            Err(format!(
-                "hosted module `{module_id}` has no resolvable host application"
-            ))
-        }
+        ModuleKind::Hosted => Err(format!(
+            "hosted module `{module_id}` has no single app key; use app_keys_for_owner"
+        )),
     }
 }
 
@@ -113,6 +151,8 @@ pub struct AppCatalog {
     by_key: BTreeMap<String, usize>,
     /// owner module / host id → app_key (includes `forge.host.*` via prefix).
     owner_app_keys: BTreeMap<String, String>,
+    /// Hosted module id -> every declared host application key (sorted).
+    hosted_host_apps: BTreeMap<String, Vec<String>>,
 }
 
 pub type SharedAppCatalog = std::sync::Arc<AppCatalog>;
@@ -181,18 +221,30 @@ impl AppCatalog {
         entries.sort_by(|a, b| a.sort.cmp(&b.sort).then_with(|| a.app_key.cmp(&b.app_key)));
 
         let mut owner_app_keys = BTreeMap::new();
+        let mut hosted_host_apps = BTreeMap::new();
         let mut describe = |id: &str| enabled.get(id).map(|d| (*d).clone());
         for descriptor in descriptors {
+            if descriptor.module_kind == ModuleKind::Hosted {
+                // Hosted owner menus are capability-owned (`app_key = None`):
+                // they are reached through product/feature entitlements, never
+                // assigned to one host application. Keep every host app for
+                // parent-domain validation.
+                if let Ok(keys) = app_keys_for_owner(descriptor.id.as_str(), &mut describe) {
+                    if !keys.is_empty() {
+                        hosted_host_apps.insert(descriptor.id.as_str().to_string(), keys);
+                    }
+                }
+                continue;
+            }
             match app_key_for_owner(descriptor.id.as_str(), &mut describe) {
                 Ok(Some(key)) => {
                     owner_app_keys.insert(descriptor.id.as_str().to_string(), key);
                 }
                 Ok(None) => {}
                 Err(_) => {
-                    // Hosted module whose host is neither compiled nor enabled: it
-                    // is not grantable and owns no menus. Boot preflight
-                    // (`preflight_module_kinds`) owns the fail-closed decision; the
-                    // read-only catalog still lists it with `all_hosts_enabled=false`.
+                    // A descriptor whose owner cannot resolve an application is
+                    // not grantable and owns no menus. Boot preflight owns the
+                    // fail-closed decision.
                 }
             }
         }
@@ -206,6 +258,7 @@ impl AppCatalog {
             entries,
             by_key,
             owner_app_keys,
+            hosted_host_apps,
         })
     }
 
@@ -243,6 +296,19 @@ impl AppCatalog {
             return Some(PLATFORM_APP_KEY);
         }
         self.owner_app_keys.get(owner_id).map(String::as_str)
+    }
+
+    /// Declared host application keys of a Hosted module owner (empty for
+    /// non-Hosted owners).
+    pub fn hosted_host_apps(&self, owner_id: &str) -> &[String] {
+        self.hosted_host_apps
+            .get(owner_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    pub fn is_hosted_owner(&self, owner_id: &str) -> bool {
+        self.hosted_host_apps.contains_key(owner_id)
     }
 }
 
@@ -442,12 +508,13 @@ mod tests {
     }
 
     #[test]
-    fn hosted_owner_maps_to_host_app() {
+    fn hosted_owner_menu_is_capability_owned() {
         let descriptors = vec![
             descriptor("forge.module.system", ModuleKind::Platform),
             descriptor("forge.module.mall", ModuleKind::App),
+            descriptor("forge.module.crm", ModuleKind::App),
             descriptor("forge.module.distribution", ModuleKind::Hosted)
-                .hosted_by(["forge.module.mall"]),
+                .hosted_by(["forge.module.system", "forge.module.mall"]),
         ];
         let surfaces = vec![
             (
@@ -455,31 +522,40 @@ mod tests {
                 surface("平台管理", "/dashboard", 900),
             ),
             ("forge.module.mall".into(), surface("商城", "/biz/mall", 10)),
+            ("forge.module.crm".into(), surface("CRM", "/biz/crm", 20)),
         ];
         let catalog = AppCatalog::build(&descriptors, &surfaces).unwrap();
         assert_eq!(
             catalog.app_key_for_menu_owner("forge.module.distribution"),
-            Some("forge.app.mall")
+            None
+        );
+        let describe = |id: &str| descriptors.iter().find(|d| d.id.as_str() == id).cloned();
+        assert_eq!(
+            app_keys_for_owner("forge.module.distribution", describe).unwrap(),
+            vec![
+                "forge.app.mall".to_string(),
+                "forge.app.platform".to_string()
+            ]
         );
     }
 
     #[test]
-    fn hosted_route_owner_resolves_to_host_app() {
+    fn hosted_route_owner_resolves_every_host_app() {
         let mut describe = |id: &str| match id {
             "forge.module.mall" => Some(descriptor("forge.module.mall", ModuleKind::App)),
+            "forge.module.crm" => Some(descriptor("forge.module.crm", ModuleKind::App)),
             "forge.module.distribution" => Some(
                 descriptor("forge.module.distribution", ModuleKind::Hosted)
-                    .hosted_by(["forge.module.mall"]),
+                    .hosted_by(["forge.module.mall", "forge.module.crm"]),
             ),
             "forge.module.system" => Some(descriptor("forge.module.system", ModuleKind::Platform)),
             _ => None,
         };
         assert_eq!(
-            app_key_for_owner("forge.module.distribution", &mut describe)
-                .unwrap()
-                .as_deref(),
-            Some("forge.app.mall")
+            app_keys_for_owner("forge.module.distribution", &mut describe).unwrap(),
+            vec!["forge.app.crm".to_string(), "forge.app.mall".to_string()]
         );
+        assert!(app_key_for_owner("forge.module.distribution", &mut describe).is_err());
         assert_eq!(
             app_key_for_owner("forge.host.mcp", &mut describe)
                 .unwrap()
@@ -517,7 +593,7 @@ mod tests {
         let mall = filter_menus_by_apps(rows.clone(), &mall_keys, &catalog);
         let mut ids: Vec<_> = mall.iter().map(|m| m.id.as_str()).collect();
         ids.sort();
-        assert_eq!(ids, vec!["biz.distribution", "biz.mall"]);
+        assert_eq!(ids, vec!["biz.mall"]);
 
         let platform_keys: BTreeSet<String> =
             ["forge.app.platform".to_string()].into_iter().collect();

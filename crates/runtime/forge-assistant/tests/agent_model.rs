@@ -335,3 +335,20 @@ async fn malformed_responses_fail_closed() {
         .expect_err("dup");
     assert!(err.to_string().contains("duplicate"));
 }
+
+#[test]
+fn call_context_carries_the_tenant_product_instance() {
+    let mut request = sample_request(vec![]);
+    request.metadata = json!({
+        "request_id": "req-1",
+        "trace_id": "trace-1",
+        "tenant_id": "acme",
+        "tenant_product_id": "acme:mall",
+    });
+    let ctx = call_context_from(&request);
+    assert_eq!(ctx.tenant_product_id.as_deref(), Some("acme:mall"));
+
+    let mut without = sample_request(vec![]);
+    without.metadata = json!({ "tenant_id": "acme" });
+    assert!(call_context_from(&without).tenant_product_id.is_none());
+}

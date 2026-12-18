@@ -81,6 +81,9 @@ pub struct TurnInput {
     pub authority: AssistantAuthority,
     pub conversation_id: String,
     pub message: String,
+    /// Tenant-product instance this conversation is billed to, when the caller
+    /// knows it (W7-3 metering context).
+    pub tenant_product_id: Option<String>,
     pub page_context: Option<AssistantPageContext>,
     pub system_prompt: String,
     /// Optional client-supplied idempotency key for this turn accept.
@@ -229,6 +232,7 @@ impl AssistantTurnService {
             authority,
             conversation_id,
             message,
+            tenant_product_id,
             page_context: context,
             system_prompt,
             client_turn_id,
@@ -373,6 +377,12 @@ impl AssistantTurnService {
                 .metadata
                 .insert("tenant_id".into(), serde_json::json!(tenant.as_str()));
         }
+        if let Some(tenant_product_id) = tenant_product_id.as_deref() {
+            state.metadata.insert(
+                "tenant_product_id".into(),
+                serde_json::json!(tenant_product_id),
+            );
+        }
         state.metadata.insert(
             "actor_id".into(),
             serde_json::json!(authority.actor_user_id.clone()),
@@ -499,6 +509,9 @@ impl AssistantTurnService {
             authority,
             conversation_id,
             message,
+            // Regeneration reuses the stored run; the product binding is not
+            // re-derived here.
+            tenant_product_id: None,
             page_context: None,
             system_prompt,
             client_turn_id: None,

@@ -30,7 +30,12 @@ pub(crate) async fn validate_dept_tenant(
         .await
         .map_err(WebError::Internal)?;
     match dept {
-        Some(dept) if dept.tenant_id.as_deref() == Some(tenant) => Ok(()),
+        Some(dept)
+            if dept.data_scope == crate::catalog::RoleScope::Tenant
+                && dept.tenant_id.as_deref() == Some(tenant) =>
+        {
+            Ok(())
+        }
         _ => Err(WebError::NotFound),
     }
 }

@@ -1,14 +1,12 @@
 //! Tenant create provisioning (ADR-031 §3.3 / §5).
 //!
-//! A tenant create issues **no** role row: a tenant administrator is a
-//! product-derived system role ([`crate::role_product::sync_tenant_system_roles`]
-//! runs right after the tenant row is written) and its business roles are
-//! operator-authored inside a product. The named bootstrap user receives the
-//! first tenant membership, which starts with no role ids and is left role-less
-//! here: the tenant role sync derives the product system roles, it never attaches
-//! one to a membership — that binding is tenant-access wiring.
+//! A tenant create issues no derived roles: the built-in Owner role is ensured
+//! separately (runtime-computed ceiling) and business roles are authored inside
+//! the tenant. The bootstrap user receives the first tenant membership.
 
-use crate::catalog::{CatalogStore, DeptRecord, ProvisionedTenant, TenantRecord, TenantStatus};
+use crate::catalog::{
+    CatalogStore, DeptRecord, ProvisionedTenant, RoleScope, TenantRecord, TenantStatus,
+};
 use crate::product_catalog::ProductCatalog;
 
 /// Persist a new tenant and its bootstrap rows.
@@ -16,9 +14,7 @@ use crate::product_catalog::ProductCatalog;
 /// Called only from explicit tenant-create paths — never from request-time
 /// `ensure_tenant` fallbacks. The backend performs the whole write in one
 /// transaction (tenant row, product assignments, root department, bootstrap
-/// membership), so no tenant can exist without its structural rows. **No role
-/// row is issued**: a tenant's roles come from the product system-role sync and
-/// from in-product business roles.
+/// membership), so no tenant can exist without its structural rows.
 pub async fn provision_new_tenant(
     catalog: &dyn CatalogStore,
     tenant: TenantRecord,
@@ -53,6 +49,7 @@ async fn ensure_tenant_root_dept(
             name: "Root".into(),
             sort: 0,
             status: "active".into(),
+            data_scope: RoleScope::Tenant,
             tenant_id: Some(tenant_id.into()),
         })
         .await?;
@@ -82,7 +79,7 @@ pub fn single_tenant_product_ids(products: &ProductCatalog) -> Vec<String> {
         .collect()
 }
 
-/// Reconcile `forge_tenant_products` of the reserved single-mode tenant with
+/// Reconcile the `forge_tenant_product_instances` of the reserved single-mode tenant with
 /// `product_ids`, creating the tenant row (active) when it is absent.
 ///
 /// This is the single-tenant invariant's write: `default` holds every catalog
@@ -242,7 +239,7 @@ mod tests {
     #[tokio::test]
     async fn align_creates_the_reserved_tenant_holding_every_product() {
         let catalog = MemoryCatalog::new();
-        let products = platform_products(&["commerce.suite", "platform.console"]);
+        let products = platform_products(&["commerce.suite", "content.suite"]);
 
         let written = align_single_tenant_products(
             &catalog,
@@ -263,7 +260,7 @@ mod tests {
                 .list_tenant_products(forge_kernel::core::SINGLE_TENANT_ID.into())
                 .await
                 .unwrap(),
-            vec!["commerce.suite".to_string(), "platform.console".to_string()],
+            vec!["commerce.suite".to_string(), "content.suite".to_string()],
             "the reserved tenant holds the whole catalog"
         );
     }
@@ -293,7 +290,7 @@ mod tests {
     #[tokio::test]
     async fn align_is_a_no_op_when_the_assignment_already_matches() {
         let catalog = MemoryCatalog::new();
-        let products = platform_products(&["commerce.suite", "platform.console"]);
+        let products = platform_products(&["commerce.suite", "content.suite"]);
         align_single_tenant_products(&catalog, single_tenant_product_ids(&products))
             .await
             .unwrap();
@@ -326,12 +323,12 @@ mod tests {
         let catalog = MemoryCatalog::new();
         align_single_tenant_products(
             &catalog,
-            vec!["commerce.suite".into(), "platform.console".into()],
+            vec!["commerce.suite".into(), "content.suite".into()],
         )
         .await
         .unwrap();
 
-        align_single_tenant_products(&catalog, vec!["platform.console".into()])
+        align_single_tenant_products(&catalog, vec!["content.suite".into()])
             .await
             .unwrap();
 
@@ -340,7 +337,7 @@ mod tests {
                 .list_tenant_products(forge_kernel::core::SINGLE_TENANT_ID.into())
                 .await
                 .unwrap(),
-            vec!["platform.console".to_string()],
+            vec!["content.suite".to_string()],
             "the reserved tenant follows the catalog exactly"
         );
     }

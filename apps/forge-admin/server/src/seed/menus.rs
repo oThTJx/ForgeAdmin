@@ -39,15 +39,7 @@ impl Seeder for MenusSeeder {
                     id: self.id().into(),
                     message: e,
                 })?;
-            let granted = self
-                .catalog
-                .grant_all_enabled_menus_to_empty_roles()
-                .await
-                .map_err(|e| forge_seed::SeedError::RunFailed {
-                    id: self.id().into(),
-                    message: e,
-                })?;
-            Ok(report(sync.upserted + granted, sync.deleted))
+            Ok(report(sync.upserted, sync.deleted))
         })
     }
 }

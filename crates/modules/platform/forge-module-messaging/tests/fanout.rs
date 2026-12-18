@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use forge_jobs::MemoryJobQueue;
-use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
+use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
     DeliveryListFilter, EmptyRecipientDirectory, InboxFilter, InboxStore,
     MapRecipientDirectory, MemoryCampaignStore, MemoryIdempotencyStore, MemoryInboxStore,
@@ -26,7 +26,7 @@ fn ctx() -> ModuleContext {
             attrs: Default::default(),
             perm_version: 1,
         },
-        tenant: None,
+        tenant: Some(TenantId::new("default").expect("valid tenant")),
         trace_id: "fanout-test".into(),
         actor: ActorKind::User,
     }

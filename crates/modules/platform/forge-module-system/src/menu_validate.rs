@@ -1,6 +1,8 @@
 //! Menu field validation with stable error codes.
 
-use crate::app_catalog::{resolve_menu_app_key, AppCatalog, APP_KEY_PREFIX};
+use crate::app_catalog::{
+    resolve_menu_app_key, resolve_menu_owner_id, AppCatalog, APP_KEY_PREFIX,
+};
 use crate::catalog::MenuRecord;
 use std::collections::{HashMap, HashSet};
 
@@ -370,23 +372,52 @@ pub fn validate_menu_app_domain(
     let Some(parent) = by_id.get(parent_id).cloned() else {
         return Err(MenuValidationError::new("menu.parent.not_found"));
     };
+    let parent_owner = resolve_menu_owner_id(
+        parent.id.as_str(),
+        parent.owner_id.as_deref(),
+        parent.parent_id.as_deref(),
+        &by_id,
+    );
+    let child_owner = resolve_menu_owner_id(
+        menu.id.as_str(),
+        menu.owner_id.as_deref(),
+        menu.parent_id.as_deref(),
+        &by_id,
+    );
     let parent_key = resolve_menu_app_key(
         parent.id.as_str(),
         parent.owner_id.as_deref(),
         parent.parent_id.as_deref(),
         &by_id,
         catalog,
-    )
-    .ok_or_else(|| MenuValidationError::new("menu.app.unresolved"))?;
+    );
     let child_key = resolve_menu_app_key(
         menu.id.as_str(),
         menu.owner_id.as_deref(),
         menu.parent_id.as_deref(),
         &by_id,
         catalog,
-    )
-    .ok_or_else(|| MenuValidationError::new("menu.app.unresolved"))?;
-    if child_key != parent_key {
+    );
+    let agrees = match (child_key.as_deref(), parent_key.as_deref()) {
+        (Some(child), Some(parent)) => child == parent,
+        (None, Some(parent_app)) => child_owner
+            .as_deref()
+            .is_some_and(|owner| catalog.hosted_host_apps(owner).iter().any(|app| app == parent_app)),
+        (Some(child_app), None) => parent_owner
+            .as_deref()
+            .is_some_and(|owner| catalog.hosted_host_apps(owner).iter().any(|app| app == child_app)),
+        (None, None) => match (child_owner.as_deref(), parent_owner.as_deref()) {
+            (Some(child), Some(parent)) if catalog.is_hosted_owner(child) && catalog.is_hosted_owner(parent) => {
+                child == parent
+                    || catalog
+                        .hosted_host_apps(child)
+                        .iter()
+                        .any(|app| catalog.hosted_host_apps(parent).contains(app))
+            }
+            _ => false,
+        },
+    };
+    if !agrees {
         return Err(MenuValidationError::new("menu.app.domain"));
     }
     Ok(())

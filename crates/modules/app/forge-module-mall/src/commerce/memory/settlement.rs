@@ -10,7 +10,8 @@ impl SettlementStore for MemoryCommerceStore {
         from_unix_ms: u64,
         to_unix_ms: u64,
     ) -> CommerceResult<Vec<SalesReportRow>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut grouped: BTreeMap<(String, String), SalesReportRow> = BTreeMap::new();
         for view in state.orders.values() {
             let order = &view.order;
@@ -77,7 +78,8 @@ impl SettlementStore for MemoryCommerceStore {
                 "company invoices need a tax number".into(),
             ));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let order = state
             .orders
             .get(order_id)
@@ -128,7 +130,8 @@ impl SettlementStore for MemoryCommerceStore {
         member_id: Option<&str>,
         status: Option<&str>,
     ) -> CommerceResult<Vec<InvoiceRequest>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<InvoiceRequest> = state
             .invoices
             .values()
@@ -162,7 +165,8 @@ impl SettlementStore for MemoryCommerceStore {
         if !matches!(status, "issued" | "rejected") {
             return Err(CommerceError::Invalid("invalid invoice status".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let invoice = state
             .invoices
             .get_mut(invoice_id)
@@ -178,7 +182,8 @@ impl SettlementStore for MemoryCommerceStore {
         merchant_id: &str,
         tenant_id: Option<&str>,
     ) -> CommerceResult<Vec<MerchantLedgerEntry>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut out: Vec<_> = state
             .ledger
             .iter()
@@ -198,7 +203,8 @@ impl SettlementStore for MemoryCommerceStore {
         merchant_id: &str,
         tenant_id: Option<&str>,
     ) -> CommerceResult<Money> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         Ok(state
             .ledger
             .iter()
@@ -226,7 +232,8 @@ impl SettlementStore for MemoryCommerceStore {
         {
             return Err(CommerceError::Invalid("invalid settlement period".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if state.settlements.iter().any(|s| {
             s.merchant_id == merchant_id
                 && s.tenant_id.as_deref() == tenant_id
@@ -299,7 +306,8 @@ impl SettlementStore for MemoryCommerceStore {
         merchant_id: Option<&str>,
         tenant_id: Option<&str>,
     ) -> CommerceResult<Vec<Settlement>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut out: Vec<_> = state
             .settlements
             .iter()

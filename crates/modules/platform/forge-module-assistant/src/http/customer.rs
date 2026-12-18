@@ -283,6 +283,7 @@ pub async fn start_turn(
             authority: auth,
             conversation_id,
             message: body.message,
+            tenant_product_id: None,
             page_context: body.context,
             system_prompt: customer.profile.instructions.clone(),
             client_turn_id: body.client_turn_id,
@@ -396,7 +397,7 @@ pub async fn cancel_run(
     Ok(Json(json!({ "ok": true })))
 }
 
-/// `POST /assistant/escalate` — write one handoff record.
+/// `POST /assistant/escalate` ?write one handoff record.
 pub async fn customer_assistant_escalate(
     principal: CustomerPrincipal,
     State(slot): State<AssistantRuntimeSlot>,

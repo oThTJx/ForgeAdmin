@@ -18,6 +18,24 @@ fn valid_hosted_with_host() {
 }
 
 #[test]
+fn valid_hosted_with_multiple_hosts() {
+    let d = ModuleDescriptor::new("forge.module.payment")
+        .module_kind(ModuleKind::Hosted)
+        .hosted_by(["forge.module.system", "forge.module.mall", "forge.module.crm"]);
+    d.validate().expect("hosted may have 1..N App/Platform hosts");
+    assert_eq!(d.hosts.len(), 3);
+
+    let empty_hosts: Vec<&'static str> = Vec::new();
+    let empty = ModuleDescriptor::new("forge.module.empty")
+        .module_kind(ModuleKind::Hosted)
+        .hosted_by(empty_hosts);
+    assert!(matches!(
+        empty.validate().expect_err("zero hosts"),
+        ModuleError::HostedMissingHosts { .. }
+    ));
+}
+
+#[test]
 fn hosted_without_host_fails() {
     let err = ModuleDescriptor::new("forge.module.distribution")
         .module_kind(ModuleKind::Hosted)

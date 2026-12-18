@@ -1,6 +1,6 @@
 //! Sample seeders are opt-in (`FORGE_SEED_SAMPLES` default off).
 
-use forge_admin_server::seed::{product_seed_registry, ProductSeedInput};
+use forge_admin_server::seed::{product_seed_registry, BootstrapAccounts, ProductSeedInput};
 use forge_auth::{default_hasher, MemoryUserDirectory};
 use forge_data::{Executor, MemoryDatabase};
 use forge_module_system::MemoryCatalog;
@@ -18,6 +18,7 @@ fn input(seed_samples: bool) -> ProductSeedInput {
         active_owner_ids: Vec::new(),
         db,
         seed_samples,
+        bootstrap: BootstrapAccounts::for_test("test-password-ok"),
     }
 }
 

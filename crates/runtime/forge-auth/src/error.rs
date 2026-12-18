@@ -14,6 +14,9 @@ pub enum AuthError {
     #[error("user not found")]
     UserNotFound,
 
+    #[error("bad request: {0}")]
+    BadRequest(&'static str),
+
     #[error("too many failed attempts; retry after {retry_after_secs}s")]
     Locked { retry_after_secs: u64 },
 
@@ -33,6 +36,7 @@ impl From<AuthError> for forge_web_axum::WebError {
             AuthError::Locked { retry_after_secs } => forge_web_axum::WebError::TooManyRequests(
                 format!("retry after {retry_after_secs}s"),
             ),
+            AuthError::BadRequest(code) => forge_web_axum::WebError::BadRequest(code.to_string()),
             AuthError::Message(m) => forge_web_axum::WebError::Internal(m),
         }
     }

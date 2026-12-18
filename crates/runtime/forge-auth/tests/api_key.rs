@@ -103,3 +103,94 @@ fn future_expiry_still_works() {
     let issued = keys.issue("actor", ["s"], Some(future), TenantScope::Global).unwrap();
     assert!(keys.authenticate(&issued.plaintext, &["s"]).is_ok());
 }
+
+#[test]
+fn validate_enforces_tenant_product_and_feature_bindings() {
+    use forge_auth::RequestContext;
+    let keys = auth();
+    let issued = keys
+        .issue_scoped(
+            "actor-a",
+            ["orders.read"],
+            None,
+            TenantScope::Tenant(forge_kernel::core::TenantId::new("acme").unwrap()),
+            Some("acme:mall".to_string()),
+            Some("mall".to_string()),
+        )
+        .unwrap();
+    let context = RequestContext {
+        tenant: Some("acme".to_string()),
+        tenant_product_id: Some("acme:mall".to_string()),
+        feature: Some("mall".to_string()),
+    };
+    keys.validate(&issued.plaintext, &["orders.read"], &context)
+        .unwrap();
+
+    let other_tenant = RequestContext {
+        tenant: Some("other".to_string()),
+        ..context.clone()
+    };
+    assert_eq!(
+        keys.validate(&issued.plaintext, &["orders.read"], &other_tenant)
+            .unwrap_err(),
+        ApiKeyError::TenantMismatch
+    );
+    let missing_tenant = RequestContext {
+        tenant: None,
+        ..context.clone()
+    };
+    assert_eq!(
+        keys.validate(&issued.plaintext, &["orders.read"], &missing_tenant)
+            .unwrap_err(),
+        ApiKeyError::TenantMismatch
+    );
+    let other_product = RequestContext {
+        tenant_product_id: Some("acme:cms".to_string()),
+        ..context.clone()
+    };
+    assert_eq!(
+        keys.validate(&issued.plaintext, &["orders.read"], &other_product)
+            .unwrap_err(),
+        ApiKeyError::ProductMismatch
+    );
+    let other_feature = RequestContext {
+        feature: Some("cms".to_string()),
+        ..context.clone()
+    };
+    assert_eq!(
+        keys.validate(&issued.plaintext, &["orders.read"], &other_feature)
+            .unwrap_err(),
+        ApiKeyError::FeatureMismatch
+    );
+    assert_eq!(
+        keys.validate(&issued.plaintext, &["orders.write"], &context)
+            .unwrap_err(),
+        ApiKeyError::InsufficientScope {
+            missing: "orders.write".to_string()
+        }
+    );
+}
+
+#[test]
+fn validate_rejects_expired_keys() {
+    use forge_auth::RequestContext;
+    let keys = auth();
+    let issued = keys
+        .issue_scoped(
+            "actor-a",
+            ["orders.read"],
+            Some(unix_now().saturating_sub(1)),
+            TenantScope::Global,
+            None,
+            None,
+        )
+        .unwrap();
+    let context = RequestContext::default();
+    let required: [&str; 0] = [];
+    assert_eq!(
+        keys.validate(&issued.plaintext, &required, &context)
+            .unwrap_err(),
+        ApiKeyError::Expired
+    );
+    let _ = Duration::from_secs(0);
+}

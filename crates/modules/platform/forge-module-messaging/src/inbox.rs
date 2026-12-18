@@ -1,6 +1,6 @@
 //! Per-user inbox backed by `forge_notifications` (host-owned table + additive columns).
 
-use forge_module_messaging_api::{InboxMessage, Recipient, RecipientKind};
+use forge_module_messaging_api::{InboxDataScope, InboxMessage, Recipient, RecipientKind};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -21,7 +21,10 @@ fn single_tenant_id() -> String {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct InboxRecord {
     pub id: String,
-    /// Tenant that owns this inbox row (ADR-031 §1). Never empty.
+    /// Resource domain: deployment (platform) or tenant.
+    #[serde(default)]
+    pub data_scope: InboxDataScope,
+    /// Owning tenant when `data_scope=tenant`. Empty for deployment rows.
     #[serde(default = "single_tenant_id")]
     pub tenant_id: String,
     pub user_id: String,
@@ -50,6 +53,7 @@ impl InboxRecord {
     ) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
+            data_scope: recipient.data_scope,
             tenant_id: recipient.tenant_id.clone(),
             user_id: recipient.id.clone(),
             recipient_kind: recipient.kind.as_str().into(),
@@ -70,6 +74,7 @@ impl InboxRecord {
         Recipient {
             kind: RecipientKind::parse(&self.recipient_kind),
             id: self.user_id.clone(),
+            data_scope: self.data_scope,
             tenant_id: self.tenant_id.clone(),
         }
     }
@@ -77,6 +82,7 @@ impl InboxRecord {
     fn matches(&self, recipient: &Recipient) -> bool {
         self.user_id == recipient.id
             && self.recipient_kind == recipient.kind.as_str()
+            && self.data_scope == recipient.data_scope
             && self.tenant_id == recipient.tenant_id
     }
 
@@ -93,6 +99,7 @@ impl InboxRecord {
     pub fn into_message(self) -> InboxMessage {
         InboxMessage {
             id: self.id,
+            data_scope: self.data_scope,
             tenant_id: self.tenant_id,
             user_id: self.user_id,
             recipient_kind: self.recipient_kind,
@@ -451,6 +458,7 @@ impl InboxStore for MemoryInboxStore {
         if from.kind != to.kind
             || from.id == to.id
             || to.id.is_empty()
+            || from.data_scope != to.data_scope
             || from.tenant_id != to.tenant_id
             || ids.is_empty()
         {
@@ -477,9 +485,10 @@ mod pg {
     use super::{InboxCategoryCount, InboxFilter, InboxFuture, InboxRecord, InboxStore};
     use crate::escape_like_pattern;
     use forge_data_postgres::PgDatabase;
-    use forge_module_messaging_api::Recipient;
+    use forge_module_messaging_api::{InboxDataScope, Recipient};
 
     type Row = (
+        String,
         String,
         String,
         String,
@@ -499,6 +508,7 @@ mod pg {
     fn row_to_record(r: Row) -> InboxRecord {
         let (
             id,
+            data_scope,
             tenant_id,
             user_id,
             recipient_kind,
@@ -515,6 +525,7 @@ mod pg {
         ) = r;
         InboxRecord {
             id,
+            data_scope: InboxDataScope::parse_or_tenant(&data_scope),
             tenant_id,
             user_id,
             recipient_kind,
@@ -550,11 +561,12 @@ mod pg {
             Box::pin(async move {
                 sqlx::query(
                     "INSERT INTO forge_notifications
-                       (id, tenant_id, user_id, recipient_kind, title, body, level, link, category,
+                       (id, data_scope, tenant_id, user_id, recipient_kind, title, body, level, link, category,
                         campaign_id, source_module, read_at, created_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
                 )
                 .bind(&record.id)
+                .bind(record.data_scope.as_str())
                 .bind(&record.tenant_id)
                 .bind(&record.user_id)
                 .bind(&record.recipient_kind)
@@ -578,13 +590,14 @@ mod pg {
             Box::pin(async move {
                 let seq: Option<(i64,)> = sqlx::query_as(
                     "INSERT INTO forge_notifications
-                       (id, tenant_id, user_id, recipient_kind, title, body, level, link, category,
+                       (id, data_scope, tenant_id, user_id, recipient_kind, title, body, level, link, category,
                         campaign_id, source_module, read_at, created_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
                      ON CONFLICT (id) DO NOTHING
                      RETURNING seq",
                 )
                 .bind(&record.id)
+                .bind(record.data_scope.as_str())
                 .bind(&record.tenant_id)
                 .bind(&record.user_id)
                 .bind(&record.recipient_kind)
@@ -611,14 +624,16 @@ mod pg {
         ) -> InboxFuture<'a, Option<InboxRecord>> {
             Box::pin(async move {
                 let row = sqlx::query_as::<_, Row>(
-                    "SELECT id, tenant_id, user_id, recipient_kind, title, body, level, link,
+                    "SELECT id, data_scope, tenant_id, user_id, recipient_kind, title, body, level, link,
                             category, campaign_id, source_module, read_at, created_at, seq
                      FROM forge_notifications
-                     WHERE recipient_kind = $1 AND user_id = $2 AND id = $3 AND tenant_id = $4",
+                     WHERE recipient_kind = $1 AND user_id = $2 AND id = $3
+                       AND data_scope = $4 AND tenant_id = $5",
                 )
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
                 .bind(id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .fetch_optional(self.db.pool())
                 .await
@@ -641,15 +656,17 @@ mod pg {
                 let (total,): (i64,) = sqlx::query_as(
                     "SELECT COUNT(*)
                      FROM forge_notifications
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3
-                       AND ($4::text IS NULL OR category = $4)
-                       AND ($5::text IS NULL
-                            OR title ILIKE $5 ESCAPE '\\'
-                            OR body ILIKE $5 ESCAPE '\\')
-                       AND ($6 = FALSE OR read_at IS NULL)",
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4
+                       AND ($5::text IS NULL OR category = $5)
+                       AND ($6::text IS NULL
+                            OR title ILIKE $6 ESCAPE '\\'
+                            OR body ILIKE $6 ESCAPE '\\')
+                       AND ($7 = FALSE OR read_at IS NULL)",
                 )
                 .bind(kind)
                 .bind(&recipient.id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .bind(&filter.category)
                 .bind(&pattern)
@@ -660,29 +677,33 @@ mod pg {
                 let (unread,): (i64,) = sqlx::query_as(
                     "SELECT COUNT(*) FILTER (WHERE read_at IS NULL)
                      FROM forge_notifications
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3",
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4",
                 )
                 .bind(kind)
                 .bind(&recipient.id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .fetch_one(self.db.pool())
                 .await
                 .map_err(map_sqlx)?;
                 let rows = sqlx::query_as::<_, Row>(
-                    "SELECT id, tenant_id, user_id, recipient_kind, title, body, level, link,
+                    "SELECT id, data_scope, tenant_id, user_id, recipient_kind, title, body, level, link,
                             category, campaign_id, source_module, read_at, created_at, seq
                      FROM forge_notifications
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3
-                       AND ($4::text IS NULL OR category = $4)
-                       AND ($5::text IS NULL
-                            OR title ILIKE $5 ESCAPE '\\'
-                            OR body ILIKE $5 ESCAPE '\\')
-                       AND ($6 = FALSE OR read_at IS NULL)
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4
+                       AND ($5::text IS NULL OR category = $5)
+                       AND ($6::text IS NULL
+                            OR title ILIKE $6 ESCAPE '\\'
+                            OR body ILIKE $6 ESCAPE '\\')
+                       AND ($7 = FALSE OR read_at IS NULL)
                      ORDER BY created_at DESC, id DESC
-                     LIMIT $7 OFFSET $8",
+                     LIMIT $8 OFFSET $9",
                 )
                 .bind(kind)
                 .bind(&recipient.id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .bind(&filter.category)
                 .bind(&pattern)
@@ -710,15 +731,17 @@ mod pg {
                 let after = after_seq.unwrap_or(0);
                 let limit = limit.max(1) as i64;
                 let rows = sqlx::query_as::<_, Row>(
-                    "SELECT id, tenant_id, user_id, recipient_kind, title, body, level, link,
+                    "SELECT id, data_scope, tenant_id, user_id, recipient_kind, title, body, level, link,
                             category, campaign_id, source_module, read_at, created_at, seq
                      FROM forge_notifications
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3 AND seq > $4
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4 AND seq > $5
                      ORDER BY seq ASC
-                     LIMIT $5",
+                     LIMIT $6",
                 )
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .bind(after)
                 .bind(limit)
@@ -739,12 +762,14 @@ mod pg {
                             COUNT(*),
                             COUNT(*) FILTER (WHERE read_at IS NULL)
                      FROM forge_notifications
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4
                      GROUP BY 1
                      ORDER BY 1",
                 )
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .fetch_all(self.db.pool())
                 .await
@@ -771,11 +796,13 @@ mod pg {
                 }
                 let result = sqlx::query(
                     "DELETE FROM forge_notifications
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3
-                       AND id = ANY($4)",
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4
+                       AND id = ANY($5)",
                 )
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .bind(ids)
                 .execute(self.db.pool())
@@ -789,11 +816,13 @@ mod pg {
             Box::pin(async move {
                 let result = sqlx::query(
                     "DELETE FROM forge_notifications
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4
                        AND read_at IS NOT NULL",
                 )
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .execute(self.db.pool())
                 .await
@@ -813,12 +842,14 @@ mod pg {
                     return Ok(0);
                 }
                 let result = sqlx::query(
-                    "UPDATE forge_notifications SET read_at = $4
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3
-                       AND read_at IS NULL AND id = ANY($5)",
+                    "UPDATE forge_notifications SET read_at = $5
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4
+                       AND read_at IS NULL AND id = ANY($6)",
                 )
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .bind(now as i64)
                 .bind(ids)
@@ -840,11 +871,13 @@ mod pg {
                 }
                 let result = sqlx::query(
                     "UPDATE forge_notifications SET read_at = NULL
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3
-                       AND read_at IS NOT NULL AND id = ANY($4)",
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4
+                       AND read_at IS NOT NULL AND id = ANY($5)",
                 )
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .bind(ids)
                 .execute(self.db.pool())
@@ -857,12 +890,14 @@ mod pg {
         fn mark_all_read<'a>(&'a self, recipient: &'a Recipient, now: u64) -> InboxFuture<'a, u64> {
             Box::pin(async move {
                 let result = sqlx::query(
-                    "UPDATE forge_notifications SET read_at = $4
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3
+                    "UPDATE forge_notifications SET read_at = $5
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4
                        AND read_at IS NULL",
                 )
                 .bind(recipient.kind.as_str())
                 .bind(&recipient.id)
+                .bind(recipient.data_scope.as_str())
                 .bind(&recipient.tenant_id)
                 .bind(now as i64)
                 .execute(self.db.pool())
@@ -882,6 +917,7 @@ mod pg {
                 if from.kind != to.kind
                     || from.id == to.id
                     || to.id.is_empty()
+                    || from.data_scope != to.data_scope
                     || from.tenant_id != to.tenant_id
                     || ids.is_empty()
                 {
@@ -889,12 +925,14 @@ mod pg {
                 }
                 let result = sqlx::query(
                     "UPDATE forge_notifications
-                     SET user_id = $4, recipient_kind = $5
-                     WHERE recipient_kind = $1 AND user_id = $2 AND tenant_id = $3
-                       AND id = ANY($6)",
+                     SET user_id = $5, recipient_kind = $6
+                     WHERE recipient_kind = $1 AND user_id = $2
+                       AND data_scope = $3 AND tenant_id = $4
+                       AND id = ANY($7)",
                 )
                 .bind(from.kind.as_str())
                 .bind(&from.id)
+                .bind(from.data_scope.as_str())
                 .bind(&from.tenant_id)
                 .bind(&to.id)
                 .bind(to.kind.as_str())
@@ -1055,5 +1093,50 @@ mod tests {
                 .1,
             0
         );
+    }
+
+    #[tokio::test]
+    async fn inbox_rows_are_isolated_by_data_scope() {
+        let store = MemoryInboxStore::new();
+        store
+            .create(InboxRecord::new(
+                &Recipient::operator_deployment("ops"),
+                "platform",
+                "body",
+                1,
+            ))
+            .await
+            .unwrap();
+        store
+            .create(InboxRecord::new(
+                &Recipient::operator_in("tenant-a", "ops"),
+                "tenant",
+                "body",
+                2,
+            ))
+            .await
+            .unwrap();
+
+        let (deploy, total, _) = store
+            .page(
+                &Recipient::operator_deployment("ops"),
+                InboxFilter::page(0, 10),
+            )
+            .await
+            .unwrap();
+        assert_eq!(total, 1);
+        assert_eq!(deploy[0].title, "platform");
+        assert_eq!(deploy[0].data_scope, InboxDataScope::Deployment);
+
+        let (tenant, total, _) = store
+            .page(
+                &Recipient::operator_in("tenant-a", "ops"),
+                InboxFilter::page(0, 10),
+            )
+            .await
+            .unwrap();
+        assert_eq!(total, 1);
+        assert_eq!(tenant[0].title, "tenant");
+        assert_eq!(tenant[0].data_scope, InboxDataScope::Tenant);
     }
 }

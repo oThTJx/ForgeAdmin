@@ -11,6 +11,7 @@ mod cookie;
 mod error;
 mod gateway;
 mod invitation;
+mod impersonation;
 mod login_attempts;
 mod password;
 mod service;
@@ -37,7 +38,12 @@ mod job_actor;
 #[cfg(feature = "redis")]
 mod redis;
 
-pub use api_key::{ApiKeyAuthenticator, ApiKeyError, ApiKeyMetadata, ApiKeyRecord, IssuedApiKey};
+pub use api_key::{
+    ApiKeyAuthenticator, ApiKeyError, ApiKeyMetadata, ApiKeyRecord, IssuedApiKey, RequestContext,
+};
+pub use impersonation::{
+    ImpersonationError, ImpersonationGrant, IMPERSONATION_MAX_TTL_SECS,
+};
 pub use cookie::{
     clear_session_cookie, session_token_from_cookie_header, set_session_cookie, SESSION_COOKIE_NAME,
 };
@@ -56,8 +62,8 @@ pub use password::{
 };
 pub use service::{AuthService, DEFAULT_SESSION_TTL};
 pub use session::{
-    expiry_from_ttl, hash_session_token, new_session_id, unix_now, MemorySessionStore,
-    SessionRecord, SessionStore, TenantBinding,
+    expiry_from_ttl, hash_session_token, infer_session_shell, new_session_id, unix_now,
+    IdentityDomain, MemorySessionStore, SessionRecord, SessionScope, SessionStore, TenantBinding,
 };
 pub use totp::{
     AesGcmSecretCipher, SecretCipher, TotpAccount, TotpEnrollment, TotpError, TotpSecret,
@@ -80,14 +86,17 @@ pub use extract::{
 
 #[cfg(feature = "web")]
 pub use member::{
-    bearer_token_from_headers, member_session_required, MemberAuthState, MemberPrincipal,
-    MemberSessionRequiredLayer, MemberSessionRequiredService, MemberSessionResolver,
+    bearer_token_from_headers, member_session_required, tenant_product_from_headers,
+    MemberAuthState, MemberPrincipal, MemberSessionRequiredLayer, MemberSessionRequiredService,
+    MemberSessionResolver, TenantProductInstanceResolver, TENANT_PRODUCT_HEADER,
 };
 
 #[cfg(feature = "web")]
 pub use middleware::{
-    auth_session_optional, auth_session_required, session_credential_from_headers, AuthSession,
-    AuthSessionOptionalLayer, AuthSessionRequiredLayer,
+    auth_session_optional, auth_session_required, control_write_denied_by_mfa,
+    session_credential_from_headers, AuthSession, AuthSessionOptionalLayer,
+    AuthSessionRequiredLayer, EffectivePermissions, EffectivePermissionsFuture,
+    EffectivePermissionsResolver,
 };
 
 #[cfg(feature = "postgres")]

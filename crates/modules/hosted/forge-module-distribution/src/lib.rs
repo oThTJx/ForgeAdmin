@@ -21,8 +21,8 @@ pub use network_pg::PgMemberDistribution;
 pub use network_routes::{member_routes, protected_routes, DistributionHttpState};
 
 use forge_admin_runtime::{
-    button_seed, i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
-    PermissionContribution, SharedAudit, SharedFeatureGate,
+    button_seed, i18n_map, MenuContribution, MenuSeed, MenuSurface, MigrationContribution,
+    MigrationFragment, PermissionContribution, SharedAudit, SharedFeatureGate,
 };
 use forge_analytics::{DescriptorOnlyHandler, MetricContribution};
 use forge_assembly::{ContributedModule, ModuleContributions};
@@ -125,6 +125,7 @@ impl DistributionModule {
             component_key: Some(COMPONENT_KEY.into()),
             permission: Some("distribution.access".into()),
             menu_type: "menu".into(),
+            surface: Some(MenuSurface::Capability),
             sort: 45,
             owner_id: owner.into(),
             icon: Some("ri:share-forward-line".into()),
@@ -137,6 +138,7 @@ impl DistributionModule {
             "Manage distribution",
             1,
             owner,
+            MenuSurface::Capability,
         ));
         menus
     }

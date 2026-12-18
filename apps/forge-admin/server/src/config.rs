@@ -2,6 +2,7 @@
 //!
 //! Part of the library harness surface (`forge_admin_server::config`).
 
+use crate::seed::BootstrapAccounts;
 use forge_auth::validate_password;
 use forge_kernel::runtime::ProcessRole;
 use forge_module_storage::StorageConfig;
@@ -143,6 +144,8 @@ pub struct AppConfig {
     pub webauthn_origin: Option<String>,
     /// Tenant row filter mode (`FORGE_TENANT_MODE`).
     pub tenant_mode: TenantMode,
+    /// Bootstrap A/B identities + force-password-change (design §4.4).
+    pub bootstrap: BootstrapAccounts,
     /// Schema migration policy (`FORGE_MIGRATION_MODE`).
     pub migration_mode: MigrationMode,
     /// Resource ids / id-prefixes allowed without `tenant_id`
@@ -371,6 +374,8 @@ impl AppConfig {
                 .transpose()?,
         };
         let tenant_mode = parse_tenant_mode(std::env::var("FORGE_TENANT_MODE").ok().as_deref())?;
+        let bootstrap =
+            BootstrapAccounts::from_env(&admin_password, !tenant_mode.is_multi())?;
         let migration_mode =
             parse_migration_mode(std::env::var("FORGE_MIGRATION_MODE").ok().as_deref())?;
         let tenant_unscoped_allow = parse_tenant_unscoped_allow(
@@ -445,6 +450,7 @@ impl AppConfig {
             webauthn_rp_id,
             webauthn_origin,
             tenant_mode,
+            bootstrap,
             migration_mode,
             tenant_unscoped_allow,
             mall_single_merchant,
@@ -501,6 +507,7 @@ impl AppConfig {
             webauthn_rp_id: None,
             webauthn_origin: None,
             tenant_mode: TenantMode::Single,
+            bootstrap: BootstrapAccounts::for_test(TEST_ADMIN_PASSWORD),
             migration_mode: MigrationMode::Boot,
             tenant_unscoped_allow: default_tenant_unscoped_allow(),
             mall_single_merchant: true,
@@ -1103,6 +1110,7 @@ mod tests {
             webauthn_rp_id: None,
             webauthn_origin: None,
             tenant_mode: TenantMode::Single,
+            bootstrap: BootstrapAccounts::for_test("x"),
             migration_mode: MigrationMode::Boot,
             tenant_unscoped_allow: default_tenant_unscoped_allow(),
             mall_single_merchant: true,

@@ -21,6 +21,7 @@ pub use commerce::{
 pub use routes::{member_routes, protected_routes, MallHttpState};
 
 use forge_admin_runtime::{
+    MenuSurface,
     button_seed, i18n_map, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
     AdminResourceSpec, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
     PermissionContribution, SharedAudit,
@@ -153,6 +154,7 @@ impl MallModule {
             component_key: Some(COMPONENT_KEY.into()),
             permission: Some("mall.access".into()),
             menu_type: "menu".into(),
+            surface: Some(MenuSurface::Capability),
             sort: 46,
             owner_id: owner.into(),
             icon: Some("ri:store-2-line".into()),
@@ -165,6 +167,7 @@ impl MallModule {
             "Manage merchants",
             1,
             owner,
+            MenuSurface::Capability,
         ));
         menus.push(button_seed(
             "biz.mall",
@@ -173,6 +176,7 @@ impl MallModule {
             "Manage products",
             2,
             owner,
+            MenuSurface::Capability,
         ));
         menus.push(button_seed(
             "biz.mall",
@@ -181,6 +185,7 @@ impl MallModule {
             "Manage promotions",
             3,
             owner,
+            MenuSurface::Capability,
         ));
         menus.push(button_seed(
             "biz.mall",
@@ -189,6 +194,7 @@ impl MallModule {
             "Adjust inventory",
             4,
             owner,
+            MenuSurface::Capability,
         ));
         menus.push(button_seed(
             "biz.mall",
@@ -197,6 +203,7 @@ impl MallModule {
             "Manage orders",
             5,
             owner,
+            MenuSurface::Capability,
         ));
         menus.push(button_seed(
             "biz.mall",
@@ -205,6 +212,7 @@ impl MallModule {
             "Manage refunds",
             6,
             owner,
+            MenuSurface::Capability,
         ));
         menus.push(button_seed(
             "biz.mall",
@@ -213,6 +221,7 @@ impl MallModule {
             "Member levels",
             7,
             owner,
+            MenuSurface::Capability,
         ));
         menus.push(button_seed(
             "biz.mall",
@@ -221,6 +230,7 @@ impl MallModule {
             "Moderate reviews",
             8,
             owner,
+            MenuSurface::Capability,
         ));
         menus.push(button_seed(
             "biz.mall",
@@ -229,6 +239,7 @@ impl MallModule {
             "Handle invoices",
             9,
             owner,
+            MenuSurface::Capability,
         ));
         menus.push(button_seed(
             "biz.mall",
@@ -237,6 +248,7 @@ impl MallModule {
             "Settle merchants",
             10,
             owner,
+            MenuSurface::Capability,
         ));
         menus
     }
@@ -374,6 +386,7 @@ impl MallModule {
             tenant_scoped: self.tenant_scoped,
             refund_gateway: self.refund_gateway.clone(),
             notifier: self.notifier.clone(),
+            ensured_defaults: Arc::new(std::sync::Mutex::new(std::collections::BTreeSet::new())),
         }
     }
 }
@@ -387,12 +400,9 @@ impl Module for MallModule {
         &'a self,
         _ctx: &'a ModuleInitContext,
     ) -> Pin<Box<dyn Future<Output = ModuleResult<()>> + Send + 'a>> {
-        Box::pin(async {
-            self.service
-                .ensure_defaults()
-                .await
-                .map_err(|err| forge_kernel::module::ModuleError::Message(err.to_string()))
-        })
+        // Defaults are product-scoped rows and are ensured lazily in the first
+        // product-context request, never from a tenant-less boot context.
+        Box::pin(async { Ok(()) })
     }
 
     fn shutdown<'a>(

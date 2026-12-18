@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS forge_jobs (
     enqueued_by JSONB,
     tenant_scope TEXT NOT NULL,
     tenant_id TEXT,
+    tenant_product_id TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     locked_until TIMESTAMPTZ,
@@ -40,7 +41,7 @@ CREATE TABLE IF NOT EXISTS forge_jobs (
     trace_context JSONB,
     CONSTRAINT forge_jobs_tenant_scope_check CHECK (
         (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
-        OR (tenant_scope = 'global' AND tenant_id IS NULL)
+        OR (tenant_scope = 'global' AND tenant_id IS NULL AND tenant_product_id IS NULL)
     )
 );
 CREATE INDEX IF NOT EXISTS forge_jobs_claim_priority_idx
@@ -61,6 +62,7 @@ CREATE TABLE IF NOT EXISTS forge_jobs_dead (
     enqueued_by JSONB,
     tenant_scope TEXT NOT NULL,
     tenant_id TEXT,
+    tenant_product_id TEXT,
     trace_context JSONB,
     last_error TEXT NOT NULL,
     failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -68,7 +70,7 @@ CREATE TABLE IF NOT EXISTS forge_jobs_dead (
     enqueued_at TIMESTAMPTZ,
     CONSTRAINT forge_jobs_dead_tenant_scope_check CHECK (
         (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
-        OR (tenant_scope = 'global' AND tenant_id IS NULL)
+        OR (tenant_scope = 'global' AND tenant_id IS NULL AND tenant_product_id IS NULL)
     )
 );
 CREATE INDEX IF NOT EXISTS forge_jobs_dead_tenant_idx
@@ -235,14 +237,14 @@ impl JobQueue for PgJobQueue {
                 "INSERT INTO forge_jobs
                     (id, name, payload, attempt, enqueued_by, available_at, status,
                      priority, unique_key, enqueue_id, trace_context, deliveries, schedule_id,
-                     tenant_scope, tenant_id)
+                     tenant_scope, tenant_id, tenant_product_id)
                  VALUES (
                     $1, $2, $3, $4, $5,
                     COALESCE(
                         to_timestamp(($6::float8) / 1000.0),
                         NOW()
                     ),
-                    'pending', $7, $8, $9, $10, 0, $11, $12, $13
+                    'pending', $7, $8, $9, $10, 0, $11, $12, $13, $14
                  )
                  ON CONFLICT (id) DO NOTHING",
             )
@@ -259,6 +261,7 @@ impl JobQueue for PgJobQueue {
             .bind(&envelope.schedule_id)
             .bind(tenant_scope)
             .bind(tenant_id)
+            .bind(&envelope.tenant_product_id)
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
@@ -290,6 +293,7 @@ impl JobQueue for PgJobQueue {
                     Option<String>,
                     String,
                     Option<String>,
+                    Option<String>,
                 ),
             >(
                 "WITH candidate AS (
@@ -312,7 +316,8 @@ impl JobQueue for PgJobQueue {
                  WHERE j.id = c.id
                  RETURNING j.id, j.name, j.payload, j.attempt, j.enqueued_by,
                            j.priority, j.unique_key, j.enqueue_id, j.trace_context,
-                           j.deliveries, j.schedule_id, j.tenant_scope, j.tenant_id",
+                           j.deliveries, j.schedule_id, j.tenant_scope, j.tenant_id,
+                           j.tenant_product_id",
             )
             .bind(self.lease_secs.to_string())
             .bind(&self.worker_id)
@@ -337,6 +342,7 @@ impl JobQueue for PgJobQueue {
                 schedule_id,
                 tenant_scope,
                 tenant_id,
+                tenant_product_id,
             )) = row
             else {
                 return Ok(None);
@@ -350,6 +356,7 @@ impl JobQueue for PgJobQueue {
                 envelope: JobEnvelope {
                     id: id.clone(),
                     tenant,
+                    tenant_product_id,
                     name,
                     payload,
                     attempt: attempt as u32,
@@ -484,12 +491,13 @@ impl JobQueue for PgJobQueue {
                     i32,
                     String,
                     Option<String>,
+                    Option<String>,
                 ),
             >(
                 "DELETE FROM forge_jobs
                  WHERE id = $1 AND lease_token = $2 AND status = 'running'
                  RETURNING id, name, payload, attempt, enqueued_by, trace_context, deliveries,
-                           tenant_scope, tenant_id",
+                           tenant_scope, tenant_id, tenant_product_id",
             )
             .bind(&claim.job_id)
             .bind(&claim.lease_token)
@@ -506,6 +514,7 @@ impl JobQueue for PgJobQueue {
                 deliveries,
                 tenant_scope,
                 tenant_id,
+                tenant_product_id,
             )) = deleted
             else {
                 let _ = tx.rollback().await;
@@ -514,8 +523,8 @@ impl JobQueue for PgJobQueue {
             sqlx::query(
                 "INSERT INTO forge_jobs_dead
                     (id, name, payload, attempt, enqueued_by, trace_context, last_error,
-                     deliveries, enqueued_at, tenant_scope, tenant_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), $9, $10)
+                     deliveries, enqueued_at, tenant_scope, tenant_id, tenant_product_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), $9, $10, $11)
                  ON CONFLICT (id) DO UPDATE SET
                     last_error = EXCLUDED.last_error,
                     attempt = EXCLUDED.attempt,
@@ -523,6 +532,7 @@ impl JobQueue for PgJobQueue {
                     deliveries = EXCLUDED.deliveries,
                     tenant_scope = EXCLUDED.tenant_scope,
                     tenant_id = EXCLUDED.tenant_id,
+                    tenant_product_id = EXCLUDED.tenant_product_id,
                     failed_at = NOW()",
             )
             .bind(&id)
@@ -535,6 +545,7 @@ impl JobQueue for PgJobQueue {
             .bind(deliveries)
             .bind(tenant_scope)
             .bind(tenant_id)
+            .bind(tenant_product_id)
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
@@ -558,10 +569,11 @@ impl JobQueue for PgJobQueue {
                     i32,
                     String,
                     Option<String>,
+                    Option<String>,
                 ),
             >(
                 "SELECT id, name, payload, attempt, enqueued_by, trace_context, last_error,
-                        deliveries, tenant_scope, tenant_id
+                        deliveries, tenant_scope, tenant_id, tenant_product_id
                  FROM forge_jobs_dead ORDER BY failed_at DESC LIMIT 200",
             )
             .fetch_all(self.db.pool())
@@ -579,12 +591,14 @@ impl JobQueue for PgJobQueue {
                 deliveries,
                 tenant_scope,
                 tenant_id,
+                tenant_product_id,
             ) in rows
             {
                 letters.push(DeadLetter {
                     envelope: JobEnvelope {
                         id,
                         tenant: tenant_from_columns(&tenant_scope, tenant_id)?,
+                        tenant_product_id,
                         name,
                         payload,
                         attempt: attempt as u32,
@@ -701,10 +715,11 @@ impl JobQueue for PgJobQueue {
                     Option<JsonValue>,
                     String,
                     Option<String>,
+                    Option<String>,
                 ),
             >(
                 "SELECT id, name, payload, attempt, enqueued_by, trace_context,
-                        tenant_scope, tenant_id
+                        tenant_scope, tenant_id, tenant_product_id
                  FROM forge_jobs_dead WHERE id = $1 FOR UPDATE",
             )
             .bind(id)
@@ -720,6 +735,7 @@ impl JobQueue for PgJobQueue {
                 trace_context,
                 tenant_scope,
                 tenant_id,
+                tenant_product_id,
             )) = row
             else {
                 let _ = tx.rollback().await;
@@ -733,6 +749,7 @@ impl JobQueue for PgJobQueue {
             let envelope = JobEnvelope {
                 id: jid,
                 tenant: tenant_from_columns(&tenant_scope, tenant_id)?,
+                tenant_product_id,
                 name,
                 payload,
                 attempt: 0,

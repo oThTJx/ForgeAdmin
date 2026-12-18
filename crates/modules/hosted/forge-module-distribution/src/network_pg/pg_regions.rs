@@ -95,7 +95,7 @@ impl RegionAgents for PgMemberDistribution {
             "INSERT INTO distribution_region_agent
              (id,tenant_id,region_level,region_code,member_id,enabled,mode,bps,cents,updated_at_unix_ms)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-             ON CONFLICT (tenant_id, region_level, region_code) DO UPDATE SET
+             ON CONFLICT (tenant_id, tenant_product_id, region_level, region_code) DO UPDATE SET
                member_id=EXCLUDED.member_id,
                enabled=EXCLUDED.enabled,
                mode=EXCLUDED.mode,

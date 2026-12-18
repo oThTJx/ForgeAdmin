@@ -35,6 +35,20 @@ pub trait ApiKeyStore: Send + Sync {
         expires_at: Option<u64>,
         tenant: TenantScope,
     ) -> ApiKeyFuture<'a, IssuedApiKey>;
+    /// Issue a key confined to a tenant-product instance and/or feature.
+    /// Stores that cannot persist the binding fall back to an unbound key.
+    fn issue_scoped<'a>(
+        &'a self,
+        actor: &'a str,
+        scopes: Vec<String>,
+        expires_at: Option<u64>,
+        tenant: TenantScope,
+        tenant_product_id: Option<String>,
+        feature: Option<String>,
+    ) -> ApiKeyFuture<'a, IssuedApiKey> {
+        let _ = (tenant_product_id, feature);
+        self.issue(actor, scopes, expires_at, tenant)
+    }
     fn list_for_actor<'a>(&'a self, actor: &'a str) -> ApiKeyFuture<'a, Vec<ApiKeyMetadata>>;
     fn revoke<'a>(&'a self, id: &'a str, actor: Option<&'a str>) -> ApiKeyFuture<'a, ()>;
     fn authenticate<'a>(
@@ -70,6 +84,22 @@ impl ApiKeyStore for MemoryApiKeyStore {
         Box::pin(async move {
             self.inner
                 .issue(actor, scopes, expires_at, tenant)
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    fn issue_scoped<'a>(
+        &'a self,
+        actor: &'a str,
+        scopes: Vec<String>,
+        expires_at: Option<u64>,
+        tenant: TenantScope,
+        tenant_product_id: Option<String>,
+        feature: Option<String>,
+    ) -> ApiKeyFuture<'a, IssuedApiKey> {
+        Box::pin(async move {
+            self.inner
+                .issue_scoped(actor, scopes, expires_at, tenant, tenant_product_id, feature)
                 .map_err(|e| e.to_string())
         })
     }
@@ -218,10 +248,42 @@ mod pg {
                         actor: actor.to_string(),
                         scopes,
                         tenant,
+                        tenant_product_id: None,
+                        feature: None,
                         expires_at,
                         last_used_at: None,
                     },
                 })
+            })
+        }
+
+        fn issue_scoped<'a>(
+            &'a self,
+            actor: &'a str,
+            scopes: Vec<String>,
+            expires_at: Option<u64>,
+            tenant: TenantScope,
+            tenant_product_id: Option<String>,
+            feature: Option<String>,
+        ) -> ApiKeyFuture<'a, IssuedApiKey> {
+            Box::pin(async move {
+                let mut issued =
+                    <Self as ApiKeyStore>::issue(self, actor, scopes, expires_at, tenant).await?;
+                if tenant_product_id.is_none() && feature.is_none() {
+                    return Ok(issued);
+                }
+                sqlx::query(
+                    "UPDATE forge_api_keys SET tenant_product_id = $2, feature = $3 WHERE id = $1",
+                )
+                .bind(&issued.metadata.id)
+                .bind(tenant_product_id.as_deref())
+                .bind(feature.as_deref())
+                .execute(self.db.pool())
+                .await
+                .map_err(|e| e.to_string())?;
+                issued.metadata.tenant_product_id = tenant_product_id;
+                issued.metadata.feature = feature;
+                Ok(issued)
             })
         }
 
@@ -235,10 +297,12 @@ mod pg {
                     Option<String>,
                     Option<i64>,
                     Option<i64>,
+                    Option<String>,
+                    Option<String>,
                 );
                 let rows: Vec<ApiKeyRow> = sqlx::query_as(
                     "SELECT id, actor, scopes, tenant_scope, tenant_id,
-                            expires_at_unix, last_used_at_unix
+                            expires_at_unix, last_used_at_unix, tenant_product_id, feature
                          FROM forge_api_keys WHERE actor = $1 AND revoked = FALSE
                          ORDER BY created_at_unix DESC",
                 )
@@ -247,12 +311,25 @@ mod pg {
                 .await
                 .map_err(|e| e.to_string())?;
                 let mut out = Vec::with_capacity(rows.len());
-                for (id, actor, scopes, tenant_scope, tenant_id, exp, last) in rows {
+                for (
+                    id,
+                    actor,
+                    scopes,
+                    tenant_scope,
+                    tenant_id,
+                    exp,
+                    last,
+                    tenant_product_id,
+                    feature,
+                ) in rows
+                {
                     out.push(ApiKeyMetadata {
                         id,
                         actor,
                         scopes: serde_json::from_value(scopes).unwrap_or_default(),
                         tenant: tenant_from_columns(tenant_scope, tenant_id)?,
+                        tenant_product_id,
+                        feature,
                         expires_at: exp.map(|e| e as u64),
                         last_used_at: last.map(|e| e as u64),
                     });
@@ -307,16 +384,29 @@ mod pg {
                     Option<String>,
                     Option<i64>,
                     bool,
+                    Option<String>,
+                    Option<String>,
                 )> = sqlx::query_as(
                     "SELECT id, actor, secret_hash, scopes, tenant_scope, tenant_id,
-                            expires_at_unix, revoked
+                            expires_at_unix, revoked, tenant_product_id, feature
                          FROM forge_api_keys WHERE prefix = $1",
                 )
                 .bind(&prefix)
                 .fetch_optional(self.db.pool())
                 .await
                 .map_err(|e| e.to_string())?;
-                let Some((id, actor, hash, scopes_v, tenant_scope, tenant_id, exp, revoked)) = row
+                let Some((
+                    id,
+                    actor,
+                    hash,
+                    scopes_v,
+                    tenant_scope,
+                    tenant_id,
+                    exp,
+                    revoked,
+                    tenant_product_id,
+                    feature,
+                )) = row
                 else {
                     return Ok(Err(ApiKeyError::InvalidCredentials));
                 };
@@ -353,6 +443,8 @@ mod pg {
                     actor,
                     scopes,
                     tenant,
+                    tenant_product_id,
+                    feature,
                     expires_at: exp.map(|e| e as u64),
                     last_used_at: Some(unix_now()),
                 }))

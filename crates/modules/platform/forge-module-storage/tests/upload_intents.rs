@@ -39,6 +39,7 @@ fn sample_intent(id: &str, owner: &str) -> FileUploadIntent {
         expected_size: 12,
         expected_sha256: None,
         uploaded_by: owner.into(),
+        data_scope: forge_module_storage::FileDataScope::Tenant,
         tenant_id: "default".into(),
         delivery: forge_module_storage::UploadDelivery::ApiProxy,
         file_id: None,
@@ -115,6 +116,7 @@ fn sample_record(id: &str, owner: &str, key: &str) -> FileRecord {
         image_width: Some(1),
         image_height: Some(1),
         image_pixels: Some(1),
+        data_scope: forge_module_storage::FileDataScope::Tenant,
         tenant_id: "default".into(),
         deleted_at_unix: None,
     }
@@ -144,6 +146,7 @@ async fn memory_list_page_filters_tenant_owner_and_search() {
         .unwrap();
     let page = store
         .list(FileListQuery {
+            data_scope: None,
             tenant_id: Some("tenant-a".into()),
             owner_id: Some("alice".into()),
             search: Some("report".into()),
@@ -166,6 +169,7 @@ async fn memory_soft_delete_excludes_from_list() {
     store.mark_deleted("a".into(), 10).await.unwrap();
     let page = store
         .list(FileListQuery {
+            data_scope: None,
             tenant_id: Some("default".into()),
             owner_id: None,
             search: None,
@@ -1004,6 +1008,7 @@ mod http {
             expected_size: 5,
             expected_sha256: None,
             uploaded_by: "alice".into(),
+            data_scope: forge_module_storage::FileDataScope::Tenant,
             tenant_id: "default".into(),
             delivery: forge_module_storage::UploadDelivery::ApiProxy,
             file_id: None,

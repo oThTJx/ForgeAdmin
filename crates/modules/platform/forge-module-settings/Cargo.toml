@@ -21,6 +21,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
+aes-gcm = "0.10"
+sha2 = "0.10"
 async-trait = "0.1"
 thiserror = { workspace = true }
 

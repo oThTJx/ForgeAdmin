@@ -21,6 +21,9 @@ pub struct MenuSeed {
     pub title_i18n: BTreeMap<String, String>,
     /// `dir` | `menu` | `button` | `link`
     pub menu_type: String,
+    /// Menu surface classification (`control` | `base` | `capability`).
+    #[serde(default)]
+    pub surface: Option<crate::MenuSurface>,
     /// Route path for menu/link items (optional for dirs).
     pub path: Option<String>,
     /// Frontend component registry key (authority for page wiring).
@@ -64,6 +67,7 @@ impl Default for MenuSeed {
             title: String::new(),
             title_i18n: BTreeMap::new(),
             menu_type: "menu".into(),
+            surface: None,
             path: None,
             component_key: None,
             permission: None,
@@ -123,6 +127,7 @@ pub fn button_seed(
     title_en: impl Into<String>,
     sort: i32,
     owner_id: impl Into<String>,
+    surface: crate::MenuSurface,
 ) -> MenuSeed {
     let parent_id = parent_id.into();
     let permission = permission.into();
@@ -133,6 +138,7 @@ pub fn button_seed(
         title: title_zh.clone(),
         title_i18n: i18n_map(title_zh, title_en.into()),
         menu_type: "button".into(),
+        surface: Some(surface),
         permission: Some(permission),
         sort,
         owner_id: owner_id.into(),

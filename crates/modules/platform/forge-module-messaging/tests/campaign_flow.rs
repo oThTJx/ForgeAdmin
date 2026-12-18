@@ -2,7 +2,7 @@
 
 mod support;
 
-use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
+use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
     require_audience_scope, CampaignListFilter, EmptyRecipientDirectory,
     InboxFilter, InboxStore, MemoryCampaignStore, MemoryInboxStore, MemorySuppressionStore,
@@ -21,7 +21,7 @@ fn ctx(user: &str) -> ModuleContext {
             attrs: Default::default(),
             perm_version: 1,
         },
-        tenant: None,
+        tenant: Some(TenantId::new("default").expect("valid tenant")),
         trace_id: "test".into(),
         actor: ActorKind::User,
     }
@@ -304,6 +304,7 @@ fn scope_all_and_dept_enforced() {
         
             tenant: forge_auth::TenantBinding::single_default(),
         product_id: None,
+            effective_permissions: None,
         }
     }
 

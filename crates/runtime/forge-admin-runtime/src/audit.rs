@@ -1,6 +1,7 @@
 //! Write-path audit trail (who / when / resource / before-after).
 
 use forge_data::{Statement, Transaction, Value as DataValue};
+use forge_kernel::core::{current_tenant, TenantContext};
 use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
@@ -9,6 +10,48 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type AuditFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type AuditResult<T> = Result<T, String>;
+
+/// Dual-shell ownership for an audit row (mirrors dept/dict/login_log).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuditDataScope {
+    /// Platform / control-plane operation.
+    Deployment,
+    /// Tenant-shell operation.
+    #[default]
+    Tenant,
+}
+
+impl AuditDataScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Deployment => "deployment",
+            Self::Tenant => "tenant",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "deployment" => Some(Self::Deployment),
+            "tenant" => Some(Self::Tenant),
+            _ => None,
+        }
+    }
+
+    /// Fail closed to tenant so unknown values never widen into deployment.
+    pub fn parse_or_tenant(raw: &str) -> Self {
+        Self::parse(raw).unwrap_or(Self::Tenant)
+    }
+}
+
+/// Stamp from the trusted request [`TenantContext`]. Missing context lands in
+/// deployment (pre-auth / platform jobs) so tenant shells never see it.
+pub fn audit_scope_from_context() -> (AuditDataScope, Option<String>) {
+    match current_tenant() {
+        Some(TenantContext::Tenant(id)) => (AuditDataScope::Tenant, Some(id.as_str().to_string())),
+        Some(TenantContext::Global) | None => (AuditDataScope::Deployment, None),
+    }
+}
 
 /// Sink-level audit filters. Resource authorization is carried separately so
 /// Postgres can apply it before rows leave the database.
@@ -19,13 +62,51 @@ pub struct AuditFilter {
     pub record_id: Option<String>,
     pub action: Option<String>,
     pub actor_user_id: Option<String>,
+    /// When set, only rows with this `data_scope` (+ matching `tenant_id`) match.
+    pub data_scope: Option<AuditDataScope>,
+    pub tenant_id: Option<String>,
 }
 
 impl AuditFilter {
+    /// Control shell: deployment rows only.
+    pub fn deployment_shell() -> Self {
+        Self {
+            data_scope: Some(AuditDataScope::Deployment),
+            tenant_id: None,
+            ..Self::default()
+        }
+    }
+
+    /// Tenant shell: one tenant's rows only.
+    pub fn tenant_shell(tenant_id: impl Into<String>) -> Self {
+        Self {
+            data_scope: Some(AuditDataScope::Tenant),
+            tenant_id: Some(tenant_id.into()),
+            ..Self::default()
+        }
+    }
+
     pub fn matches(&self, entry: &AuditEntry) -> bool {
         if let Some(allowed) = &self.allowed_resource_ids {
             if !allowed.iter().any(|id| id == &entry.resource_id) {
                 return false;
+            }
+        }
+        if let Some(scope) = self.data_scope {
+            if entry.data_scope != scope {
+                return false;
+            }
+            match scope {
+                AuditDataScope::Deployment => {
+                    if entry.tenant_id.is_some() {
+                        return false;
+                    }
+                }
+                AuditDataScope::Tenant => {
+                    if entry.tenant_id.as_ref() != self.tenant_id.as_ref() {
+                        return false;
+                    }
+                }
             }
         }
         self.resource_id
@@ -50,7 +131,7 @@ impl AuditFilter {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct AuditEntry {
     pub id: String,
     pub at_unix: u64,
@@ -60,6 +141,8 @@ pub struct AuditEntry {
     pub action: String,
     pub before: Option<Value>,
     pub after: Option<Value>,
+    pub data_scope: AuditDataScope,
+    pub tenant_id: Option<String>,
 }
 
 impl AuditEntry {
@@ -75,6 +158,7 @@ impl AuditEntry {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
+        let (data_scope, tenant_id) = audit_scope_from_context();
         Self {
             id: uuid::Uuid::new_v4().to_string(),
             at_unix,
@@ -84,6 +168,8 @@ impl AuditEntry {
             action: action.into(),
             before,
             after,
+            data_scope,
+            tenant_id,
         }
     }
 
@@ -97,6 +183,8 @@ impl AuditEntry {
             "action": self.action,
             "before": self.before,
             "after": self.after,
+            "data_scope": self.data_scope.as_str(),
+            "tenant_id": self.tenant_id,
         })
     }
 }
@@ -254,5 +342,87 @@ impl AuditSink for MemoryAuditLog {
             self.entries.lock().expect("poison").push(entry);
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_kernel::core::{with_tenant, TenantId};
+
+    #[tokio::test]
+    async fn dual_shell_audit_rows_are_mutually_invisible() {
+        let log = MemoryAuditLog::shared();
+
+        with_tenant(TenantContext::Global, async {
+            log.append(AuditEntry::new(
+                Some("ops".into()),
+                "system.users",
+                Some("u-ops".into()),
+                "update",
+                None,
+                None,
+            ))
+            .await
+            .unwrap();
+        })
+        .await;
+
+        with_tenant(
+            TenantContext::Tenant(TenantId::new("a").expect("tenant a")),
+            async {
+                log.append(AuditEntry::new(
+                    Some("a1".into()),
+                    "system.users",
+                    Some("u-a".into()),
+                    "update",
+                    None,
+                    None,
+                ))
+                .await
+                .unwrap();
+            },
+        )
+        .await;
+
+        with_tenant(
+            TenantContext::Tenant(TenantId::new("b").expect("tenant b")),
+            async {
+                log.append(AuditEntry::new(
+                    Some("b1".into()),
+                    "system.users",
+                    Some("u-b".into()),
+                    "update",
+                    None,
+                    None,
+                ))
+                .await
+                .unwrap();
+            },
+        )
+        .await;
+
+        let (control, total) = log
+            .query_page(&AuditFilter::deployment_shell(), 0, 50)
+            .await
+            .unwrap();
+        assert_eq!(total, 1);
+        assert_eq!(control[0].data_scope, AuditDataScope::Deployment);
+        assert_eq!(control[0].record_id.as_deref(), Some("u-ops"));
+
+        let (tenant_a, total_a) = log
+            .query_page(&AuditFilter::tenant_shell("a"), 0, 50)
+            .await
+            .unwrap();
+        assert_eq!(total_a, 1);
+        assert_eq!(tenant_a[0].tenant_id.as_deref(), Some("a"));
+        assert_eq!(tenant_a[0].record_id.as_deref(), Some("u-a"));
+
+        let (tenant_b, total_b) = log
+            .query_page(&AuditFilter::tenant_shell("b"), 0, 50)
+            .await
+            .unwrap();
+        assert_eq!(total_b, 1);
+        assert_eq!(tenant_b[0].record_id.as_deref(), Some("u-b"));
     }
 }

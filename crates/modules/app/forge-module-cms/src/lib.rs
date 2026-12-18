@@ -12,6 +12,7 @@ pub use content::{
 pub use routes::{member_routes, protected_routes, public_routes, CmsHttpState};
 
 use forge_admin_runtime::{
+    MenuSurface,
     button_seed, i18n_map, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
     AdminResourceSpec, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
     PermissionContribution, SharedAudit,
@@ -116,6 +117,7 @@ impl CmsModule {
             component_key: Some(COMPONENT_KEY.into()),
             permission: Some("cms.access".into()),
             menu_type: "menu".into(),
+            surface: Some(MenuSurface::Capability),
             sort: 47,
             owner_id: MODULE_ID.into(),
             icon: Some("ri:file-text-line".into()),
@@ -128,6 +130,7 @@ impl CmsModule {
             "Manage content",
             1,
             MODULE_ID,
+            MenuSurface::Capability,
         ));
         menus
     }

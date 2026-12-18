@@ -5,7 +5,8 @@ use super::*;
 #[async_trait]
 impl MerchantStore for MemoryCommerceStore {
     async fn ensure_defaults(&self) -> CommerceResult<()> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if !state.merchants.contains_key("default") {
             let now = now_ms();
             state.merchants.insert(
@@ -43,19 +44,21 @@ impl MerchantStore for MemoryCommerceStore {
         Ok(())
     }
     async fn list_merchants(&self) -> CommerceResult<Vec<Merchant>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut out: Vec<Merchant> = state.merchants.values().cloned().collect();
         out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
         Ok(out)
     }
     async fn get_merchant(&self, merchant_id: &str) -> CommerceResult<Option<Merchant>> {
-        Ok(self
-            .state
+        let state_handle = self.scope_state();
+        let found = state_handle
             .lock()
             .expect("commerce")
             .merchants
             .get(merchant_id)
-            .cloned())
+            .cloned();
+        Ok(found)
     }
     async fn upsert_merchant(&self, mut merchant: Merchant) -> CommerceResult<Merchant> {
         if merchant.id.trim().is_empty() {
@@ -75,7 +78,8 @@ impl MerchantStore for MemoryCommerceStore {
         merchant.currency = validate_currency(&merchant.currency)?;
         merchant.name = merchant.name.trim().to_string();
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if let Some(existing) = state.merchants.get(&merchant.id) {
             if existing.currency != merchant.currency
                 && state

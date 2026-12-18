@@ -27,8 +27,11 @@ pub(crate) async fn reset_password(
     // A reset is a user write: it must not cross the tenant boundary (a foreign
     // password reset would be a full account takeover).
     let access = actor_access(&user, &scope)?;
-    if !user_visible_in_access(catalog.as_ref(), access.as_ref(), &account).await? {
+    if !user_visible_in_access(catalog.as_ref(), access.as_ref(), &account, None).await? {
         return Err(WebError::NotFound);
+    }
+    if account.is_super_admin && !crate::tenant::is_super_admin_actor(&user) {
+        return Err(WebError::Forbidden("platform_admin_required".into()));
     }
     account.password = hasher.hash(new_password).map_err(WebError::from)?;
     let locale = account.locale.clone();

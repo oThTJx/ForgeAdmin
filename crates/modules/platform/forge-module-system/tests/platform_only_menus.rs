@@ -1,48 +1,87 @@
-//! Platform-only menu classification (design 2026-12-16 §8): deployment-level
-//! surfaces never reach tenant roles.
+//! Menu grantability by surface (design 2026-12-17 §3): the `MenuRecord.surface`
+//! column is the sole classification; there is no parallel id blacklist.
 
-use forge_module_system::platform_only_menus::{is_platform_only_menu, validate_tenant_menu_grants};
+use forge_module_system::platform_only_menus::validate_tenant_menu_grants;
+use forge_module_system::{system_menu_seeds, MenuRecord, MenuSurface};
+use std::collections::BTreeMap;
+
+fn menus() -> Vec<MenuRecord> {
+    vec![
+        MenuRecord {
+            id: "system.users".into(),
+            surface: MenuSurface::Base,
+            ..Default::default()
+        },
+        MenuRecord {
+            id: "system.tenants".into(),
+            surface: MenuSurface::Control,
+            ..Default::default()
+        },
+        MenuRecord {
+            id: "biz.mall".into(),
+            surface: MenuSurface::Capability,
+            ..Default::default()
+        },
+    ]
+}
 
 #[test]
-fn deployment_surfaces_are_platform_only() {
-    for id in [
-        "dashboard",
-        "system.tenants",
-        "system.apps",
-        "system.menus",
-        "system.products",
-        "monitor.sessions",
-        "ops.jobs",
-        "ops.messaging.inbox",
-        "system.infra.ai.overview",
-        "button:payment.refund",
-        "button:ai.test",
-        "button:integrations.access",
-    ] {
-        assert!(is_platform_only_menu(id), "{id}");
+fn every_system_seed_declares_surface() {
+    let seeds = system_menu_seeds();
+    assert!(!seeds.is_empty());
+    for seed in &seeds {
+        assert!(
+            seed.surface.is_some(),
+            "menu seed {} must declare an explicit surface",
+            seed.id
+        );
     }
 }
 
 #[test]
-fn tenant_self_service_menus_are_grantable() {
+fn system_base_and_control_classification() {
+    let seeds: BTreeMap<String, MenuSurface> = system_menu_seeds()
+        .into_iter()
+        .map(|seed| (seed.id, seed.surface.expect("explicit surface")))
+        .collect();
     for id in [
         "system.users",
         "system.roles",
         "system.depts",
         "system.dicts",
-        "settings.general",
         "profile",
         "button:system.user.create",
+        "button:system.role.update",
+        "button:system.dept.delete",
+        "button:system.dict.update",
+        "monitor.sessions",
+        "monitor.login_logs",
+        "monitor.audit",
     ] {
-        assert!(!is_platform_only_menu(id), "{id}");
+        assert_eq!(seeds.get(id), Some(&MenuSurface::Base), "{id}");
+    }
+    for id in [
+        "dashboard",
+        "system.tenants",
+        "system.menus",
+        "system.products",
+        "system.apps",
+        "capabilities",
+        "button:system.tenant.create",
+        "button:system.menu.update",
+        "button:system.session.kick",
+        "button:system.apikey.manage",
+    ] {
+        assert_eq!(seeds.get(id), Some(&MenuSurface::Control), "{id}");
     }
 }
 
 #[test]
-fn tenant_grants_reject_platform_only_menus() {
-    let ok = vec!["system.users".to_string(), "system.roles".to_string()];
-    assert!(validate_tenant_menu_grants(&ok).is_ok());
+fn tenant_grants_reject_control_surface_menus() {
+    let menus = menus();
+    let ok = vec!["system.users".to_string(), "biz.mall".to_string()];
+    assert!(validate_tenant_menu_grants(&menus, &ok).is_ok());
     let bad = vec!["system.users".to_string(), "system.tenants".to_string()];
-    let err = validate_tenant_menu_grants(&bad).unwrap_err();
+    let err = validate_tenant_menu_grants(&menus, &bad).unwrap_err();
     assert!(err.contains("platform_only_menu: system.tenants"), "{err}");
 }

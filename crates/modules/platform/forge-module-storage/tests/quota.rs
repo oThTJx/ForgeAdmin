@@ -35,6 +35,7 @@ fn record(id: &str, owner: &str, size: u64) -> FileRecord {
         image_width: None,
         image_height: None,
         image_pixels: None,
+        data_scope: forge_module_storage::FileDataScope::Tenant,
         tenant_id: "default".into(),
         deleted_at_unix: None,
     }
@@ -108,6 +109,7 @@ async fn completion_rejects_quota_overrun_atomically() {
         expected_size: 10,
         expected_sha256: None,
         uploaded_by: "alice".into(),
+        data_scope: forge_module_storage::FileDataScope::Tenant,
         tenant_id: "default".into(),
         delivery: UploadDelivery::ApiProxy,
         file_id: None,

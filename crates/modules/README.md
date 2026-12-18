@@ -21,9 +21,10 @@ projection — not a second packaging taxonomy). Package names stay
 | `forge-module-task` | `crates/modules/platform/forge-module-task` | `forge.module.task` | Platform | Jobs / schedules |
 | `forge-module-storage` | `crates/modules/platform/forge-module-storage` | `forge.module.storage` | Platform | Object storage |
 | `forge-module-messaging` | `crates/modules/platform/forge-module-messaging` | `forge.module.messaging` | Platform | Messaging |
-| `forge-module-integrations` | `crates/modules/platform/forge-module-integrations` | `forge.module.integrations` | Platform | Integrations |
-| `forge-module-payment` | `crates/modules/platform/forge-module-payment` | `forge.module.payment` | Platform | Payment |
-| `forge-module-ai` | `crates/modules/platform/forge-module-ai` | `forge.module.ai` | Platform | Model gateway |
+| `forge-module-messaging-business` | `crates/modules/hosted/forge-module-messaging-business` | `forge.module.messaging_business` | Hosted | Business SMS/email outbound |
+| `forge-module-integrations` | `crates/modules/hosted/forge-module-integrations` | `forge.module.integrations` | Hosted | Integrations |
+| `forge-module-payment` | `crates/modules/hosted/forge-module-payment` | `forge.module.payment` | Hosted | Payment |
+| `forge-module-ai` | `crates/modules/hosted/forge-module-ai` | `forge.module.ai` | Hosted | Model gateway |
 | `forge-module-assistant` | `crates/modules/platform/forge-module-assistant` | `forge.module.assistant` | Platform | Operator/customer assistant |
 | `forge-module-member` | `crates/modules/platform/forge-module-member` | `forge.module.member` | Platform | C-end member identity |
 | `forge-module-settings` | `crates/modules/platform/forge-module-settings` | `forge.module.settings` | Platform | Typed settings |

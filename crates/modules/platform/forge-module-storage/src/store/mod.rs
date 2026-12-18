@@ -19,6 +19,38 @@ mod memory_intents;
 
 impl FileStore for MemoryFileStore {}
 
+/// Resource domain for file metadata (`forge_files.data_scope`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum FileDataScope {
+    /// Platform console / deployment-owned objects.
+    Deployment,
+    /// Tenant-owned objects (default for product uploads).
+    #[default]
+    Tenant,
+}
+
+impl FileDataScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Deployment => "deployment",
+            Self::Tenant => "tenant",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "deployment" => Some(Self::Deployment),
+            "tenant" => Some(Self::Tenant),
+            _ => None,
+        }
+    }
+
+    pub fn parse_or_tenant(raw: &str) -> Self {
+        Self::parse(raw).unwrap_or(Self::Tenant)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileRecord {
     pub id: String,
@@ -39,6 +71,10 @@ pub struct FileRecord {
     pub image_width: Option<u32>,
     pub image_height: Option<u32>,
     pub image_pixels: Option<u64>,
+    /// Resource domain: deployment (platform) or tenant.
+    #[serde(default)]
+    pub data_scope: FileDataScope,
+    /// Owning tenant when `data_scope=tenant`. Empty for deployment rows.
     pub tenant_id: String,
     pub deleted_at_unix: Option<u64>,
 }
@@ -80,6 +116,8 @@ pub struct FileUploadIntent {
     pub expected_size: u64,
     pub expected_sha256: Option<String>,
     pub uploaded_by: String,
+    #[serde(default)]
+    pub data_scope: FileDataScope,
     pub tenant_id: String,
     pub delivery: UploadDelivery,
     pub file_id: Option<String>,
@@ -106,6 +144,8 @@ impl FileUploadIntent {
 
 #[derive(Debug, Clone, Default)]
 pub struct FileListQuery {
+    /// When set, only rows of this resource domain are returned.
+    pub data_scope: Option<FileDataScope>,
     pub tenant_id: Option<String>,
     pub owner_id: Option<String>,
     pub search: Option<String>,
@@ -343,6 +383,7 @@ mod tests {
             image_width: Some(1),
             image_height: Some(1),
             image_pixels: Some(1),
+            data_scope: FileDataScope::Tenant,
             tenant_id: "default".into(),
             deleted_at_unix: None,
         };

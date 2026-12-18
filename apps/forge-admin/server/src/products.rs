@@ -41,6 +41,21 @@ mod tests {
     fn embedded_manifest_parses() {
         let products = load_products(None).expect("products");
         assert!(products.iter().any(|p| p.id == "commerce.suite"));
+        let ids: std::collections::BTreeSet<_> =
+            products.iter().map(|product| product.id.as_str()).collect();
+        assert!(!ids.contains("platform.console"));
+        assert!(!ids.contains("tenant.admin"));
+        for product in &products {
+            assert!(
+                !product.features.is_empty() || !product.capability_menu_ids.is_empty(),
+                "{} must declare features and/or capability_menu_ids",
+                product.id
+            );
+            let value = serde_json::to_value(product).unwrap();
+            for legacy in ["menu_mode", "menu_scope", "capability_packs"] {
+                assert!(value.get(legacy).is_none(), "{} still carries {legacy}", product.id);
+            }
+        }
     }
 
     #[test]

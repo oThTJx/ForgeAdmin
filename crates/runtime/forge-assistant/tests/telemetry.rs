@@ -143,6 +143,7 @@ fn input(conv: &str, msg: &str) -> TurnInput {
         authority: authority(),
         conversation_id: conv.into(),
         message: msg.into(),
+        tenant_product_id: None,
         page_context: None,
         system_prompt: "sys".into(),
         client_turn_id: None,

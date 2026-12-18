@@ -245,3 +245,4 @@ fn run_metadata_round_trips_under_versioned_key() {
         .metadata
         .contains_key(forge_assistant::ASSISTANT_RUN_METADATA_KEY));
 }
+

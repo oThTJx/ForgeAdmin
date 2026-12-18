@@ -107,7 +107,7 @@ impl CartStore for PgCommerceStore {
             "INSERT INTO mall_cart_item
              (id, tenant_id, buyer_id, sku_id, quantity, selected, created_at_unix_ms, updated_at_unix_ms)
              VALUES ($1,$2,$3,$4,$5,TRUE,$6,$6)
-             ON CONFLICT (tenant_id, buyer_id, sku_id) DO UPDATE SET
+             ON CONFLICT (tenant_id, tenant_product_id, buyer_id, sku_id) DO UPDATE SET
                quantity = EXCLUDED.quantity,
                updated_at_unix_ms = EXCLUDED.updated_at_unix_ms
              RETURNING id",

@@ -15,7 +15,7 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 forge-kernel = { workspace = true }
 forge-assembly = { workspace = true }
 forge-contracts = { workspace = true }
-forge-module-distribution-api = { path = "../forge-module-distribution-api" }
+forge-module-distribution-api = { workspace = true }
 forge-module-mall-api = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web"] }
 forge-analytics = { workspace = true }

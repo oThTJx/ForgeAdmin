@@ -1,6 +1,7 @@
 //! Alipay provider factory (feature `payment-alipay`).
 
 use crate::wiring::payment_support as support;
+use forge_module_integrations::ConnectionScope;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
     NotificationContext, PaymentAdapter, PaymentError, PaymentFuture, PaymentNotificationVerifier,
@@ -32,6 +33,8 @@ impl PaymentProviderFactory for HostAlipayPaymentFactory {
         scenes: &'a [PaymentScene],
     ) -> PaymentFuture<'a, PaymentProviderRuntime> {
         Box::pin(async move {
+            let scope = ConnectionScope::for_current_context(context.tenant_id.as_str())
+                .map_err(PaymentError::PaymentConfigInvalid)?;
             for scene in scenes {
                 if !matches!(
                     scene,
@@ -49,22 +52,25 @@ impl PaymentProviderFactory for HostAlipayPaymentFactory {
                 )
             })?;
             let private_key =
-                support::secret(&self.vault, &context.merchant.connection_id, "private_key")
+                support::secret(&self.vault, &scope, &context.merchant.connection_id, "private_key")
                     .await?;
             let app_cert_sn = support::optional_secret(
                 &self.vault,
+                &scope,
                 &context.merchant.connection_id,
                 "app_cert_sn",
             )
             .await?;
             let root_cert_sn = support::optional_secret(
                 &self.vault,
+                &scope,
                 &context.merchant.connection_id,
                 "root_cert_sn",
             )
             .await?;
             let sandbox = support::optional_secret(
                 &self.vault,
+                &scope,
                 &context.merchant.connection_id,
                 "alipay_sandbox",
             )
@@ -78,6 +84,7 @@ impl PaymentProviderFactory for HostAlipayPaymentFactory {
             });
             let gateway_url = support::optional_secret(
                 &self.vault,
+                &scope,
                 &context.merchant.connection_id,
                 "alipay_gateway_url",
             )
@@ -92,7 +99,8 @@ impl PaymentProviderFactory for HostAlipayPaymentFactory {
                     continue;
                 }
                 let (connection_id, field) = support::secret_ref(&key.secret_ref)?;
-                alipay_public_keys.push(support::secret(&self.vault, connection_id, field).await?);
+                alipay_public_keys
+                    .push(support::secret(&self.vault, &scope, connection_id, field).await?);
             }
             if alipay_public_keys.is_empty() {
                 return Err(PaymentError::PaymentConfigInvalid(

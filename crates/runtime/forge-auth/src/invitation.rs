@@ -118,6 +118,29 @@ impl InvitationService {
         Ok(IssuedInvitation { plaintext, token })
     }
 
+    /// Redeem a plaintext token without an email round-trip: the token already
+    /// carries its bound email. Verifies hash, revocation, single use and TTL.
+    pub fn redeem(&self, plaintext: &str) -> Result<InvitationToken, InvitationError> {
+        let id = parse_invitation_id(plaintext).ok_or(InvitationError::InvalidToken)?;
+        let expected = keyed_hash(&self.pepper, plaintext)?;
+        let mut by_id = self.by_id.lock().expect("poison");
+        let record = by_id.get_mut(&id).ok_or(InvitationError::InvalidToken)?;
+        if !constant_time_eq(&record.token_hash, &expected) {
+            return Err(InvitationError::InvalidToken);
+        }
+        if record.token.revoked {
+            return Err(InvitationError::Revoked);
+        }
+        if record.token.accepted_at.is_some() {
+            return Err(InvitationError::AlreadyUsed);
+        }
+        if record.token.expires_at.is_some_and(|exp| unix_now() >= exp) {
+            return Err(InvitationError::Expired);
+        }
+        record.token.accepted_at = Some(unix_now());
+        Ok(record.token.clone())
+    }
+
     pub fn accept(
         &self,
         plaintext: &str,

@@ -199,7 +199,7 @@ impl DistributorService for PgMemberDistribution {
                     "INSERT INTO distribution_commission
                      (id,tenant_id,source_module,source_id,buyer_id,receiver_id,kind,tier,level_id,commission_mode,region_level,quantity,base_cents,bps,amount_cents,reversed_cents,status,product_id,sku_id,available_at_unix_ms,created_at_unix_ms,updated_at_unix_ms)
                      VALUES ($1,$2,'distribution',$3,$3,$4,'invite',0,$5,'fixed',NULL,1,0,0,$6,0,$7,NULL,NULL,$8,$9,$9)
-                     ON CONFLICT (tenant_id, source_module, source_id, receiver_id, kind, tier, region_level) DO NOTHING
+                     ON CONFLICT (tenant_id, tenant_product_id, source_module, source_id, receiver_id, kind, tier, region_level) DO NOTHING
                      RETURNING id",
                 )
                 .bind(id("com"))

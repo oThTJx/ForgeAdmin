@@ -30,13 +30,14 @@ impl CommissionAccrual for MemoryMemberDistribution {
         source_module: &str,
         order: &SettledOrder<'_>,
     ) -> Result<Vec<CommissionRecord>, ApiError> {
+        let scoped = self.scoped();
         let rule = self.rule(tenant_id).await?;
         if !rule.enabled {
             return Ok(Vec::new());
         }
-        let levels = self.levels.lock().expect("levels").clone();
+        let levels = scoped.levels.lock().expect("levels").clone();
         let (buyer, receivers) = {
-            let members = self.members.lock().expect("members");
+            let members = scoped.members.lock().expect("members");
             let buyer = members
                 .get(&(tenant_id.to_string(), order.buyer_id.to_string()))
                 .cloned();
@@ -63,7 +64,7 @@ impl CommissionAccrual for MemoryMemberDistribution {
                     .collect::<Vec<_>>(),
             )
         };
-        let catalog = self.catalog.lock().expect("catalog").clone();
+        let catalog = scoped.catalog.lock().expect("catalog").clone();
         let units: Vec<(Option<AccrualLine>, i64, i64, String)> = if order.lines.is_empty() {
             vec![(None, order.paid_cents, 1, order.order_id.to_string())]
         } else {
@@ -84,9 +85,9 @@ impl CommissionAccrual for MemoryMemberDistribution {
         let frozen = rule.frozen_days > 0;
         let available_at = now.saturating_add((rule.frozen_days.max(0) as u64) * 86_400_000);
         let (created, evaluate) = {
-            let mut commissions = self.commissions.lock().expect("commissions");
-            let mut accounts = self.accounts.lock().expect("accounts");
-            let mut ledger = self.ledger.lock().expect("ledger");
+            let mut commissions = scoped.commissions.lock().expect("commissions");
+            let mut accounts = scoped.accounts.lock().expect("accounts");
+            let mut ledger = scoped.ledger.lock().expect("ledger");
             let mut created = Vec::new();
             for (line, base_cents, quantity, source_id) in &units {
                 for (tier, receiver) in &receivers {
@@ -303,7 +304,7 @@ impl CommissionAccrual for MemoryMemberDistribution {
             }
 
             if let Some(region) = order.region {
-                let agents = self.region_agents.lock().expect("region agents");
+                let agents = scoped.region_agents.lock().expect("region agents");
                 for (region_level, code) in [
                     (RegionLevel::District, region.district_code.as_deref()),
                     (RegionLevel::City, region.city_code.as_deref()),
@@ -427,6 +428,7 @@ impl CommissionAccrual for MemoryMemberDistribution {
         refund_cents: i64,
         lines: &[RefundLine],
     ) -> Result<usize, ApiError> {
+        let scoped = self.scoped();
         if refund_cents <= 0 {
             return Ok(0);
         }
@@ -435,7 +437,7 @@ impl CommissionAccrual for MemoryMemberDistribution {
             .iter()
             .map(|line| (line_source_id(order_id, &line.sku_id), line.refund_cents))
             .collect();
-        let mut commissions = self.commissions.lock().expect("commissions");
+        let mut commissions = scoped.commissions.lock().expect("commissions");
         let total_base: i64 = {
             let mut bases: std::collections::BTreeMap<&str, i64> =
                 std::collections::BTreeMap::new();
@@ -457,8 +459,8 @@ impl CommissionAccrual for MemoryMemberDistribution {
         if total_base <= 0 {
             return Ok(0);
         }
-        let mut accounts = self.accounts.lock().expect("accounts");
-        let mut ledger = self.ledger.lock().expect("ledger");
+        let mut accounts = scoped.accounts.lock().expect("accounts");
+        let mut ledger = scoped.ledger.lock().expect("ledger");
         let now = now_ms();
         let mut adjusted = 0;
         for commission in commissions.iter_mut().filter(|row| {

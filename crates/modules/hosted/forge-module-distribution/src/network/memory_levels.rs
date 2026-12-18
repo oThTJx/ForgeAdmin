@@ -9,8 +9,9 @@ impl MemoryMemberDistribution {
         member_id: &str,
         max_depth: i32,
     ) -> LevelProgress {
+        let scoped = self.scoped();
         let (commission_cents, team_sales_cents) = {
-            let commissions = self.commissions.lock().expect("commissions");
+            let commissions = scoped.commissions.lock().expect("commissions");
             let mut commission = 0i64;
             let mut team_sales = 0i64;
             for row in commissions
@@ -24,7 +25,7 @@ impl MemoryMemberDistribution {
             }
             (commission, team_sales)
         };
-        let members = self.members.lock().expect("members");
+        let members = scoped.members.lock().expect("members");
         let direct_invites = members
             .values()
             .filter(|row| {
@@ -62,9 +63,8 @@ impl MemoryMemberDistribution {
 #[async_trait]
 impl LevelRules for MemoryMemberDistribution {
     async fn list_levels(&self, tenant_id: &str) -> Result<Vec<DistributionLevel>, ApiError> {
-        let mut rows: Vec<_> = self
-            .levels
-            .lock()
+        let scoped = self.scoped();
+        let mut rows: Vec<_> = scoped.levels.lock()
             .expect("levels")
             .iter()
             .filter(|row| row.tenant_id == tenant_id)
@@ -75,8 +75,9 @@ impl LevelRules for MemoryMemberDistribution {
     }
 
     async fn upsert_level(&self, level: DistributionLevel) -> Result<DistributionLevel, ApiError> {
+        let scoped = self.scoped();
         level.validate()?;
-        let mut levels = self.levels.lock().expect("levels");
+        let mut levels = scoped.levels.lock().expect("levels");
         let now = now_ms();
         let provided_id = if level.id.trim().is_empty() {
             None
@@ -147,7 +148,8 @@ impl LevelRules for MemoryMemberDistribution {
     }
 
     async fn delete_level(&self, tenant_id: &str, level_id: &str) -> Result<(), ApiError> {
-        let mut levels = self.levels.lock().expect("levels");
+        let scoped = self.scoped();
+        let mut levels = scoped.levels.lock().expect("levels");
         let Some(row) = levels
             .iter()
             .find(|row| row.tenant_id == tenant_id && row.id == level_id)
@@ -159,9 +161,7 @@ impl LevelRules for MemoryMemberDistribution {
                 "the default level cannot be deleted".into(),
             ));
         }
-        let in_use = self
-            .members
-            .lock()
+        let in_use = scoped.members.lock()
             .expect("members")
             .values()
             .any(|member| {
@@ -172,9 +172,7 @@ impl LevelRules for MemoryMemberDistribution {
                 "level is assigned to distributors".into(),
             ));
         }
-        let catalog_referenced = self
-            .catalog
-            .lock()
+        let catalog_referenced = scoped.catalog.lock()
             .expect("catalog")
             .iter()
             .any(|row| row.tenant_id == tenant_id && row.level_id.as_deref() == Some(level_id));
@@ -193,20 +191,19 @@ impl LevelRules for MemoryMemberDistribution {
         member_id: &str,
         level_id: Option<&str>,
     ) -> Result<Distributor, ApiError> {
+        let scoped = self.scoped();
         let resolved = match level_id {
-            Some(level_id) => self
-                .levels
-                .lock()
+            Some(level_id) => scoped.levels.lock()
                 .expect("levels")
                 .iter()
                 .find(|row| row.tenant_id == tenant_id && row.id == level_id)
                 .map(|row| row.id.clone())
                 .ok_or(ApiError::NotFound)?,
-            None => default_level_for(&self.levels.lock().expect("levels"), tenant_id)
+            None => default_level_for(&scoped.levels.lock().expect("levels"), tenant_id)
                 .map(|row| row.id.clone())
                 .ok_or_else(|| ApiError::Conflict("no default level configured".into()))?,
         };
-        let mut members = self.members.lock().expect("members");
+        let mut members = scoped.members.lock().expect("members");
         let member = members
             .get_mut(&(tenant_id.to_string(), member_id.to_string()))
             .ok_or(ApiError::NotFound)?;
@@ -221,10 +218,11 @@ impl LevelRules for MemoryMemberDistribution {
         tenant_id: &str,
         member_id: &str,
     ) -> Result<Distributor, ApiError> {
-        let default = default_level_for(&self.levels.lock().expect("levels"), tenant_id)
+        let scoped = self.scoped();
+        let default = default_level_for(&scoped.levels.lock().expect("levels"), tenant_id)
             .map(|row| row.id.clone())
             .ok_or_else(|| ApiError::Conflict("no default level configured".into()))?;
-        let mut members = self.members.lock().expect("members");
+        let mut members = scoped.members.lock().expect("members");
         let member = members
             .get_mut(&(tenant_id.to_string(), member_id.to_string()))
             .ok_or(ApiError::NotFound)?;
@@ -239,10 +237,11 @@ impl LevelRules for MemoryMemberDistribution {
         tenant_id: &str,
         member_id: &str,
     ) -> Result<Distributor, ApiError> {
+        let scoped = self.scoped();
         let rule = self.rule(tenant_id).await?;
-        let levels = self.levels.lock().expect("levels").clone();
+        let levels = scoped.levels.lock().expect("levels").clone();
         {
-            let members = self.members.lock().expect("members");
+            let members = scoped.members.lock().expect("members");
             let member = members
                 .get(&(tenant_id.to_string(), member_id.to_string()))
                 .ok_or(ApiError::NotFound)?;
@@ -252,13 +251,13 @@ impl LevelRules for MemoryMemberDistribution {
         }
         let metrics = self.level_metrics(tenant_id, member_id, rule.max_depth);
         let Some(target) = crate::policy::target_level(&levels, &metrics) else {
-            let members = self.members.lock().expect("members");
+            let members = scoped.members.lock().expect("members");
             return members
                 .get(&(tenant_id.to_string(), member_id.to_string()))
                 .cloned()
                 .ok_or(ApiError::NotFound);
         };
-        let mut members = self.members.lock().expect("members");
+        let mut members = scoped.members.lock().expect("members");
         let member = members
             .get_mut(&(tenant_id.to_string(), member_id.to_string()))
             .ok_or(ApiError::NotFound)?;

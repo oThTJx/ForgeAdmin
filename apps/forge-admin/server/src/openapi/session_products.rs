@@ -17,6 +17,10 @@ pub fn document_product_session_routes(builder: OpenApiBuilder) -> OpenApiBuilde
                 "system",
                 "session",
             )
+            .description(
+                "Each card carries the stable `tenant_product_id` of the active instance; \
+                 a product without an active instance is not offered.",
+            )
             .json_response("200", "RecordEnvelope"),
         )
         .operation(
@@ -25,6 +29,18 @@ pub fn document_product_session_routes(builder: OpenApiBuilder) -> OpenApiBuilde
             protected(
                 "bindSessionProduct",
                 "Bind a granted product to the session (rotates the session token)",
+                "system",
+                "session",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/session/base",
+            protected(
+                "clearSessionProduct",
+                "Leave the product shell and land on tenant_base (rotates the session token)",
                 "system",
                 "session",
             )

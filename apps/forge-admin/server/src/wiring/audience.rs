@@ -177,7 +177,7 @@ mod tests {
     use forge_auth::{MemoryUserDirectory, UserAccount, UserStatus};
     use forge_kernel::core::AttrMap;
     use forge_module_system::{
-        active_membership, DeptRecord, DeptStore, MemoryCatalog, MembershipStore,
+        active_membership, DeptRecord, DeptStore, MemoryCatalog, MembershipStore, RoleScope,
     };
 
     async fn upsert_user(dir: &MemoryUserDirectory, id: &str, tenant: Option<&str>) {
@@ -213,6 +213,7 @@ mod tests {
                 name: "root".into(),
                 sort: 0,
                 status: "active".into(),
+                data_scope: RoleScope::Tenant,
                 tenant_id: None,
             })
             .await
@@ -224,6 +225,7 @@ mod tests {
                 name: "child".into(),
                 sort: 0,
                 status: "active".into(),
+                data_scope: RoleScope::Tenant,
                 tenant_id: None,
             })
             .await

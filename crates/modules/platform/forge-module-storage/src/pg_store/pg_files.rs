@@ -8,6 +8,14 @@ impl StoredFiles for PgFileStore {
             let mut list_qb: QueryBuilder<Postgres> = QueryBuilder::new(format!(
                 "SELECT {SELECT_COLS} FROM forge_files WHERE deleted_at_unix IS NULL"
             ));
+            if let Some(scope) = query.data_scope {
+                count_qb
+                    .push(" AND data_scope = ")
+                    .push_bind(scope.as_str().to_string());
+                list_qb
+                    .push(" AND data_scope = ")
+                    .push_bind(scope.as_str().to_string());
+            }
             if let Some(tenant_id) = query.tenant_id.as_deref() {
                 count_qb
                     .push(" AND tenant_id = ")
@@ -70,8 +78,8 @@ impl StoredFiles for PgFileStore {
             let format = format_to_db(record.format);
             sqlx::query(
                 "INSERT INTO forge_files
-                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels, tenant_id, deleted_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels, data_scope, tenant_id, deleted_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
                  ON CONFLICT (id) DO UPDATE SET
                     name = EXCLUDED.name,
                     stored_name = EXCLUDED.stored_name,
@@ -88,6 +96,7 @@ impl StoredFiles for PgFileStore {
                     image_width = EXCLUDED.image_width,
                     image_height = EXCLUDED.image_height,
                     image_pixels = EXCLUDED.image_pixels,
+                    data_scope = EXCLUDED.data_scope,
                     tenant_id = EXCLUDED.tenant_id,
                     deleted_at_unix = EXCLUDED.deleted_at_unix",
             )
@@ -107,6 +116,7 @@ impl StoredFiles for PgFileStore {
             .bind(record.image_width.map(|value| value as i32))
             .bind(record.image_height.map(|value| value as i32))
             .bind(record.image_pixels.map(|value| value as i64))
+            .bind(record.data_scope.as_str())
             .bind(&record.tenant_id)
             .bind(record.deleted_at_unix.map(|value| value as i64))
             .execute(self.db.pool())

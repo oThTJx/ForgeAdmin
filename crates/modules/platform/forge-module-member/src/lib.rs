@@ -28,8 +28,8 @@ pub use verification_service::{
 pub use pg_store::{PgMemberStore, PgVerificationChallengeStore, PgVerificationRateLimitStore};
 
 use forge_admin_runtime::{
-    button_seed, i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
-    PermissionContribution,
+    button_seed, i18n_map, MenuContribution, MenuSurface, MenuSeed, MigrationContribution,
+    MigrationFragment, PermissionContribution,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
@@ -68,6 +68,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "member".into(),
+            surface: Some(MenuSurface::Capability),
             parent_id: None,
             title: "会员".into(),
             title_i18n: i18n_map("会员", "Members"),
@@ -83,6 +84,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "member.users".into(),
+            surface: Some(MenuSurface::Capability),
             parent_id: Some("member".into()),
             title: "会员用户".into(),
             title_i18n: i18n_map("会员用户", "Member users"),
@@ -102,6 +104,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Update member",
             1,
             owner,
+            MenuSurface::Capability,
         ),
     ]
 }

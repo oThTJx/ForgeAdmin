@@ -229,6 +229,7 @@ fn sample_record(id: &str, key: &str) -> FileRecord {
         image_width: None,
         image_height: None,
         image_pixels: None,
+        data_scope: forge_module_storage::FileDataScope::Tenant,
         tenant_id: "default".into(),
         deleted_at_unix: None,
     }
@@ -243,6 +244,7 @@ fn intent(id: &str, key: &str, size: u64, expires_at_unix: u64) -> FileUploadInt
         expected_size: size,
         expected_sha256: None,
         uploaded_by: "u1".into(),
+        data_scope: forge_module_storage::FileDataScope::Tenant,
         tenant_id: "default".into(),
         delivery: forge_module_storage::UploadDelivery::ApiProxy,
         file_id: None,
@@ -617,6 +619,7 @@ async fn purge_job_removes_soft_deleted_objects_and_rows() {
         principal: &principal,
         payload: json!({"limit": 10}),
         tenant: forge_contracts::capability::TenantScope::Global,
+        tenant_product_id: None,
     })
     .await
     .unwrap();
@@ -657,6 +660,7 @@ async fn reaper_job_purges_expired_intents() {
             principal: &principal,
             payload: json!({}),
             tenant: forge_contracts::capability::TenantScope::Global,
+            tenant_product_id: None,
         })
         .await
         .unwrap();

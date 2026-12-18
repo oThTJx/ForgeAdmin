@@ -78,14 +78,9 @@ pub fn require_audience_scope(user: &CurrentUser, audience: &Audience) -> Result
 }
 
 fn user_ctx(user: &CurrentUser, tenant_scoped: bool) -> Result<ModuleContext, WebError> {
-    let raw = if has_perm(user, "*") {
-        forge_kernel::core::attrs_tenant_context(&user.user.attrs)
-    } else {
-        forge_kernel::core::attrs_tenant(&user.user.attrs)
-    };
-    let tenant = match raw.map(str::trim).filter(|value| !value.is_empty()) {
+    let tenant = match actor_tenant(user) {
         Some(value) => Some(
-            forge_kernel::core::TenantId::new(value.to_string())
+            forge_kernel::core::TenantId::new(value)
                 .map_err(|_| WebError::Forbidden("tenant_invalid".into()))?,
         ),
         None if tenant_scoped => return Err(WebError::Forbidden("tenant_required".into())),
@@ -110,13 +105,21 @@ fn actor_tenant(user: &CurrentUser) -> Option<String> {
     } else {
         forge_kernel::core::attrs_tenant(&user.user.attrs)
     };
-    raw.map(str::trim)
+    if let Some(tenant) = raw
+        .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string)
+    {
+        return Some(tenant);
+    }
+    // Session TenantBinding is authoritative when attrs were not stamped
+    // (e.g. test AuthSession injection without middleware).
+    user.tenant.as_tenant_id().map(str::to_string)
 }
 
-/// Effective tenant for inbox / tenant-owned rows. Fails closed for a `Global`
-/// (platform) session that selected no tenant context (ADR-031 §4).
+/// Effective tenant for tenant-owned rows (templates / campaigns / suppressions).
+/// Fails closed for a `Global` (platform) session that selected no tenant
+/// context (ADR-031 §4).
 fn recipient_tenant(user: &CurrentUser) -> Result<String, WebError> {
     if let Some(tenant) = actor_tenant(user) {
         return Ok(tenant);
@@ -127,21 +130,22 @@ fn recipient_tenant(user: &CurrentUser) -> Result<String, WebError> {
     }
 }
 
+/// Dual-shell inbox identity: Global → deployment domain; Tenant binding →
+/// that tenant. Control never reads tenant inbox rows.
 fn operator_recipient(user: &CurrentUser) -> Result<Recipient, WebError> {
-    Ok(Recipient::operator_in(
-        recipient_tenant(user)?,
-        &user.user.id,
-    ))
+    match &user.tenant {
+        forge_auth::TenantBinding::Global => Ok(Recipient::operator_deployment(&user.user.id)),
+        forge_auth::TenantBinding::Tenant { .. } => Ok(Recipient::operator_in(
+            recipient_tenant(user)?,
+            &user.user.id,
+        )),
+    }
 }
 
 fn campaign_visible(campaign: &CampaignRecord, user: &CurrentUser) -> bool {
-    actor_tenant(user).is_none_or(|tenant| {
-        campaign
-            .audience_json
-            .get("_tenant")
-            .and_then(Value::as_str)
-            == Some(tenant.as_str())
-    })
+    // Audience JSON no longer carries `_tenant` — the row's tenant_id is the
+    // sole ownership stamp (ADR-031 §1).
+    actor_tenant(user).is_none_or(|tenant| campaign.tenant_id == tenant)
 }
 
 pub(crate) fn parse_page(params: &BTreeMap<String, String>) -> Result<(u64, u64), WebError> {

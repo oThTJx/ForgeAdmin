@@ -1,8 +1,12 @@
 //! Leaf menu `component_key` values must be present for page resolution.
 //! Binding to `apps/forge-admin/web/src/registry.tsx` is enforced by
 //! `scripts/check-admin-frontends.mjs` (+ missing-key fixture in CI).
+//! Cross-module surface coverage for inbox / campaign send / SMTP lives in
+//! `apps/forge-admin/server/tests/menu_seeds_fixture.rs`.
 
-use forge_module_system::{system_menu_seeds, system_permission_codes, MenuRecord};
+use forge_module_system::{
+    system_menu_seeds, system_permission_codes, MenuRecord, MenuSurface,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[test]
@@ -195,6 +199,37 @@ fn required_config_and_monitor_keys_present() {
             keys.iter().any(|k| k == required),
             "missing required component_key {required}"
         );
+    }
+}
+
+#[test]
+fn every_system_seed_declares_surface() {
+    let seeds = system_menu_seeds();
+    assert!(!seeds.is_empty());
+    for seed in &seeds {
+        assert!(
+            seed.surface.is_some(),
+            "menu seed {} must declare an explicit surface",
+            seed.id
+        );
+    }
+}
+
+#[test]
+fn monitor_seeds_are_base_after_dual_scope_isolation() {
+    let seeds: BTreeMap<String, MenuSurface> = system_menu_seeds()
+        .into_iter()
+        .map(|seed| (seed.id, seed.surface.expect("explicit surface")))
+        .collect();
+    for id in ["monitor.sessions", "monitor.login_logs", "monitor.audit"] {
+        assert_eq!(
+            seeds.get(id),
+            Some(&MenuSurface::Base),
+            "{id} must be a base surface visible in both shells"
+        );
+    }
+    for id in ["system.users", "system.roles", "system.depts", "system.dicts", "profile"] {
+        assert_eq!(seeds.get(id), Some(&MenuSurface::Base), "{id}");
     }
 }
 

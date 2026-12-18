@@ -51,6 +51,30 @@ pub trait UserDirectory: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// Lookup by `attrs.email` (normalized). Soft-deleted rows must still match
+    /// so invite / recovery paths can refuse them (design §5.1).
+    fn find_by_email(&self, email: &str) -> UserDirectoryFuture<'_, Option<UserAccount>> {
+        let needle = email.trim().to_lowercase();
+        Box::pin(async move {
+            let matches: Vec<_> = self
+                .list()
+                .await?
+                .into_iter()
+                .filter(|user| {
+                    user.attrs
+                        .get("email")
+                        .map(|value| value.trim().to_lowercase())
+                        .as_deref()
+                        == Some(needle.as_str())
+                })
+                .collect();
+            if matches.len() > 1 {
+                return Err(AuthError::Forbidden("identifier_ambiguous"));
+            }
+            Ok(matches.into_iter().next())
+        })
+    }
+
     /// Paged listing (username asc) with optional case-insensitive username search.
     /// Default slices [`Self::list`]; database backends should push down LIMIT/OFFSET.
     fn list_page(
@@ -122,6 +146,25 @@ impl UserDirectory for MemoryUserDirectory {
         Box::pin(async move {
             let mut by_name = self.by_name.lock().expect("poison");
             let mut users = self.inner.lock().expect("poison");
+            if let Some(email) = user
+                .attrs
+                .get("email")
+                .map(|value| value.trim().to_lowercase())
+                .filter(|value| !value.is_empty())
+            {
+                let conflict = users.values().any(|other| {
+                    other.id != user.id
+                        && other
+                            .attrs
+                            .get("email")
+                            .map(|value| value.trim().to_lowercase())
+                            .as_deref()
+                            == Some(email.as_str())
+                });
+                if conflict {
+                    return Err(AuthError::BadRequest("user.email_conflict"));
+                }
+            }
             by_name.insert(user.username.clone(), user.id.clone());
             users.insert(user.id.clone(), user);
             Ok(())
@@ -134,6 +177,28 @@ impl UserDirectory for MemoryUserDirectory {
             let mut out: Vec<_> = users.values().filter(|u| !u.deleted).cloned().collect();
             out.sort_by(|a, b| a.username.cmp(&b.username));
             Ok(out)
+        })
+    }
+
+    fn find_by_email(&self, email: &str) -> UserDirectoryFuture<'_, Option<UserAccount>> {
+        let needle = email.trim().to_lowercase();
+        Box::pin(async move {
+            let users = self.inner.lock().expect("poison");
+            let matches: Vec<_> = users
+                .values()
+                .filter(|user| {
+                    user.attrs
+                        .get("email")
+                        .map(|value| value.trim().to_lowercase())
+                        .as_deref()
+                        == Some(needle.as_str())
+                })
+                .cloned()
+                .collect();
+            if matches.len() > 1 {
+                return Err(AuthError::Forbidden("identifier_ambiguous"));
+            }
+            Ok(matches.into_iter().next())
         })
     }
 }

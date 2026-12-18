@@ -16,8 +16,8 @@ impl Seeder for ProductSeeder {
     }
 
     fn version(&self) -> u64 {
-        // v1: product surface (icon/sort/home_path) + menu_mode/menu_scope.
-        1
+        // v2: product apps/features/capability_menu_ids (no menu_mode/menu_scope).
+        2
     }
 
     fn order(&self) -> i32 {
@@ -25,7 +25,7 @@ impl Seeder for ProductSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v1-product-surface-and-menu-ceiling"
+        "v2-product-features-capability-menu-ids"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
@@ -73,7 +73,14 @@ mod tests {
     #[tokio::test]
     async fn inserts_missing_products_and_keeps_operator_edits() {
         let catalog: SharedCatalog = Arc::new(MemoryCatalog::new());
-        let seed = crate::products::load_products(None).expect("embedded products");
+        let mut seed = crate::products::load_products(None).expect("embedded products");
+        seed.push(forge_module_system::Product {
+            id: "content.suite".into(),
+            title: "Content".into(),
+            apps: vec!["forge.app.cms".into()],
+            capability_menu_ids: vec!["content.cms".into()],
+            ..Default::default()
+        });
         let mut edited = seed
             .iter()
             .find(|product| product.id == "commerce.suite")
@@ -89,13 +96,40 @@ mod tests {
         let products = catalog.list_products().await.unwrap();
         let ids: std::collections::BTreeSet<_> =
             products.iter().map(|product| product.id.as_str()).collect();
-        assert!(ids.contains("platform.console"));
-        assert!(ids.contains("tenant.admin"));
+        assert!(ids.contains("commerce.suite"));
+        assert!(ids.contains("content.suite"));
+        assert!(!ids.contains("platform.console"));
+        assert!(!ids.contains("tenant.admin"));
         let commerce = products
             .iter()
             .find(|product| product.id == "commerce.suite")
             .unwrap();
         assert_eq!(commerce.title, "Operator commerce");
+        assert_eq!(
+            commerce.features,
+            vec![
+                "forge.module.distribution".to_string(),
+                "forge.module.payment".to_string(),
+                "forge.module.ai".to_string(),
+                "forge.module.integrations".to_string(),
+                "forge.module.messaging_business".to_string()
+            ]
+        );
+        assert_eq!(
+            commerce.capability_menu_ids,
+            vec![
+                "biz.mall".to_string(),
+                "content.cms".to_string(),
+                "biz.distribution".to_string(),
+                "biz.payment".to_string(),
+                "ops.messaging.business".to_string(),
+                "ops.infra.mail".to_string(),
+                "ops.infra.sms".to_string(),
+                "ops.infra.storage".to_string(),
+                "ops.infra.channels".to_string(),
+                "ops.ai.connections".to_string()
+            ]
+        );
         assert!(
             commerce.home_path.is_empty(),
             "operator row is never backfilled or overwritten"

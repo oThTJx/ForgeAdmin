@@ -5,7 +5,10 @@ use crate::queue::{Claim, ClaimedJob, JobEnvelope, JobOutcome, JobQueue};
 use crate::run::{run_id, JobRun, JobRunStatus, JobRunStore};
 use forge_contracts::capability::TenantScope;
 use forge_kernel::context::{ExecutionContext, JobContext};
-use forge_kernel::core::{identity_tenant, with_tenant, Cancellation, TenantContext};
+use forge_kernel::core::{
+    identity_tenant, with_tenant, with_tenant_product, Cancellation, TenantContext,
+    TenantProductScope,
+};
 use futures_util::future::FutureExt;
 use serde_json::Value;
 use std::future::Future;
@@ -16,6 +19,23 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Optional live check against the enqueuer snapshot (e.g. perm_version / disabled user).
+fn scope_product(envelope: &JobEnvelope) -> Option<TenantProductScope> {
+    match (&envelope.tenant, &envelope.tenant_product_id) {
+        (TenantScope::Tenant(id), Some(product_id)) => Some(TenantProductScope {
+            tenant_id: id.clone(),
+            tenant_product_id: product_id.clone(),
+        }),
+        _ => None,
+    }
+}
+
+async fn in_product_scope<F: Future>(scope: Option<TenantProductScope>, fut: F) -> F::Output {
+    match scope {
+        Some(scope) => with_tenant_product(scope, fut).await,
+        None => fut.await,
+    }
+}
+
 fn scope_context(scope: &TenantScope) -> TenantContext {
     match scope {
         TenantScope::Tenant(id) => TenantContext::Tenant(id.clone()),
@@ -320,10 +340,20 @@ impl JobWorker {
         }
         // Run history carries the job's tenant so RLS can scope run listings.
         let tenant_context = scope_context(&envelope.tenant);
-        with_tenant(tenant_context.clone(), self.record_start(&envelope, deliveries)).await;
-        let outcome = self
-            .execute_claimed(worker_principal, envelope.clone(), claim, deliveries)
+        let product_scope = scope_product(&envelope);
+        let outcome = with_tenant(tenant_context.clone(), async {
+            in_product_scope(
+                product_scope.clone(),
+                self.record_start(&envelope, deliveries),
+            )
             .await;
+            in_product_scope(
+                product_scope,
+                self.execute_claimed(worker_principal, envelope.clone(), claim, deliveries),
+            )
+            .await
+        })
+        .await;
         let duration = started.elapsed();
         if let Some(observer) = &self.observer {
             observer.on_finished(&envelope.name, &outcome, duration);
@@ -509,16 +539,21 @@ impl JobWorker {
         // A handler panic must not unwind the worker task: contain it, record a
         // normal failure (retry/dead-letter policy still applies), keep polling.
         let tenant_context = scope_context(&envelope.tenant);
-        let invoke = with_tenant(
-            tenant_context,
-            AssertUnwindSafe(registered.handler.invoke(JobInvokeContext {
-                job: &job_ctx,
-                principal: actor,
-                payload: envelope.payload.clone(),
-                tenant: envelope.tenant.clone(),
-            }))
-            .catch_unwind(),
-        );
+        let product_scope = scope_product(&envelope);
+        let invoke = with_tenant(tenant_context, async {
+            in_product_scope(
+                product_scope,
+                AssertUnwindSafe(registered.handler.invoke(JobInvokeContext {
+                    job: &job_ctx,
+                    principal: actor,
+                    payload: envelope.payload.clone(),
+                    tenant: envelope.tenant.clone(),
+                    tenant_product_id: envelope.tenant_product_id.clone(),
+                }))
+                .catch_unwind(),
+            )
+            .await
+        });
         let invoke = async {
             tokio::select! {
                 result = invoke => Some(result),

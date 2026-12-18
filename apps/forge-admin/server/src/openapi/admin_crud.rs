@@ -42,6 +42,11 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
                     "expires_at": { "type": "integer", "nullable": true },
                     "mfa_required": { "type": "boolean" },
                     "pending_token": { "type": "string" },
+                    "scope": { "type": "string", "enum": ["control", "tenant_base", "product"] },
+                    "identity_domain": { "type": "string", "enum": ["deployment", "tenant"] },
+                    "product_id": { "type": "string", "nullable": true },
+                    "tenant_id": { "type": "string", "nullable": true },
+                    "must_change_password": { "type": "boolean" },
                     "factors": {
                         "type": "array",
                         "items": { "type": "string" }
@@ -167,6 +172,7 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
                     "description": { "type": "string", "nullable": true },
                     "sort": { "type": "integer" },
                     "owner_id": { "type": "string", "nullable": true },
+                    "surface": { "type": "string", "enum": ["control", "base", "capability"] },
                     "children": { "type": "array", "items": { "$ref": "#/components/schemas/MenuNode" } }
                 }
             }),
@@ -175,12 +181,13 @@ pub fn with_product_schemas(builder: OpenApiBuilder) -> OpenApiBuilder {
             "MenuWrite",
             json!({
                 "type": "object",
-                "required": ["title", "menu_type"],
+                "required": ["title", "menu_type", "surface"],
                 "properties": {
                     "parent_id": { "type": "string", "nullable": true },
                     "title": { "type": "string" },
                     "title_i18n": { "type": "object", "additionalProperties": { "type": "string" } },
                     "menu_type": { "type": "string", "enum": ["dir", "menu", "link"] },
+                    "surface": { "type": "string", "enum": ["control", "base", "capability"] },
                     "path": { "type": "string", "nullable": true },
                     "component_key": { "type": "string", "nullable": true },
                     "permission": { "type": "string", "nullable": true },

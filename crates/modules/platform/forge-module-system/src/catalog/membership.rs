@@ -35,6 +35,11 @@ impl MembershipStatus {
 /// (design §3.1 — one identity domain per user).
 pub const PLATFORM_ROLE_REQUIRES_PLATFORM_USER: &str = "platform_role_requires_platform_user";
 
+/// Error code when a tenant membership is written for a user that already holds
+/// a deployment membership (the reverse of
+/// [`PLATFORM_ROLE_REQUIRES_PLATFORM_USER`]).
+pub const TENANT_MEMBERSHIP_REQUIRES_TENANT_USER: &str = "tenant_membership_requires_tenant_user";
+
 /// Active tenant membership row in `tenant_id`.
 ///
 /// Assignment convenience for tests, samples and seeds: `role_ids` must be
@@ -142,6 +147,21 @@ pub fn ensure_platform_assignment_allowed(
     }
     if existing.iter().any(|row| row.scope == RoleScope::Tenant) {
         return Err(PLATFORM_ROLE_REQUIRES_PLATFORM_USER.into());
+    }
+    Ok(())
+}
+
+/// Pure assignment rule: a tenant membership may only be granted to a user that
+/// holds **no** deployment membership (design §3.1 mutual exclusion).
+pub fn ensure_tenant_assignment_allowed(
+    scope: RoleScope,
+    existing: &[UserTenantMembership],
+) -> CatalogResult<()> {
+    if scope != RoleScope::Tenant {
+        return Ok(());
+    }
+    if existing.iter().any(|row| row.scope == RoleScope::Deployment) {
+        return Err(TENANT_MEMBERSHIP_REQUIRES_TENANT_USER.into());
     }
     Ok(())
 }

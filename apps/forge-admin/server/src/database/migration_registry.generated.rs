@@ -33,6 +33,14 @@ pub(crate) fn push_module_fragments(out: &mut Vec<MigrationFragment>) {
         )
         .fragments,
     );
+    #[cfg(feature = "module-messaging-business")]
+    out.extend(
+        MigrationContribution::from_fragments(
+            "forge.module.messaging_business",
+            forge_module_messaging_business::migration_fragments(),
+        )
+        .fragments,
+    );
     out.extend(
         MigrationContribution::from_fragments(
             "forge.module.integrations",

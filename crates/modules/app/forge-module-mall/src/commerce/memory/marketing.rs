@@ -5,7 +5,8 @@ use super::*;
 #[async_trait]
 impl MarketingStore for MemoryCommerceStore {
     async fn list_group_activities(&self) -> CommerceResult<Vec<GroupActivity>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<GroupActivity> = state.group_activities.values().cloned().collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.created_at_unix_ms));
         Ok(rows)
@@ -38,7 +39,8 @@ impl MarketingStore for MemoryCommerceStore {
             ));
         }
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if !state
             .products
             .values()
@@ -66,7 +68,8 @@ impl MarketingStore for MemoryCommerceStore {
         member_id: &str,
         activity_id: &str,
     ) -> CommerceResult<GroupRecordView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let activity = state
             .group_activities
             .get(activity_id)
@@ -134,7 +137,8 @@ impl MarketingStore for MemoryCommerceStore {
         member_id: &str,
         record_id: &str,
     ) -> CommerceResult<GroupRecordView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let mut record = state
             .group_records
             .get(record_id)
@@ -203,7 +207,8 @@ impl MarketingStore for MemoryCommerceStore {
         Ok(group_view(&state, &record))
     }
     async fn group_record(&self, record_id: &str) -> CommerceResult<GroupRecordView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let now = now_ms();
         if let Some(record) = state.group_records.get_mut(record_id) {
             if record.status == "in_progress" && now > record.expire_at_unix_ms {
@@ -224,7 +229,8 @@ impl MarketingStore for MemoryCommerceStore {
         member_id: Option<&str>,
     ) -> CommerceResult<Vec<GroupRecordView>> {
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         for record in state.group_records.values_mut() {
             if record.status == "in_progress" && now > record.expire_at_unix_ms {
                 record.status = "failed".into();
@@ -267,7 +273,8 @@ impl MarketingStore for MemoryCommerceStore {
         member_id: &str,
         order_id: &str,
     ) -> CommerceResult<GroupRecordView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let record = state
             .group_records
             .get(record_id)
@@ -292,7 +299,8 @@ impl MarketingStore for MemoryCommerceStore {
         Ok(group_view(&state, &record))
     }
     async fn list_bargain_activities(&self) -> CommerceResult<Vec<BargainActivity>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<BargainActivity> = state.bargain_activities.values().cloned().collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.created_at_unix_ms));
         Ok(rows)
@@ -327,7 +335,8 @@ impl MarketingStore for MemoryCommerceStore {
             ));
         }
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if !state
             .products
             .values()
@@ -355,7 +364,8 @@ impl MarketingStore for MemoryCommerceStore {
         member_id: &str,
         activity_id: &str,
     ) -> CommerceResult<BargainRecordView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let activity = state
             .bargain_activities
             .get(activity_id)
@@ -409,7 +419,8 @@ impl MarketingStore for MemoryCommerceStore {
         helper_member_id: &str,
         record_id: &str,
     ) -> CommerceResult<BargainRecordView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let mut record = state
             .bargain_records
             .get(record_id)
@@ -483,7 +494,8 @@ impl MarketingStore for MemoryCommerceStore {
         Ok(bargain_view(&state, &record))
     }
     async fn bargain_record(&self, record_id: &str) -> CommerceResult<BargainRecordView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let now = now_ms();
         if let Some(record) = state.bargain_records.get_mut(record_id) {
             if record.status == "in_progress" && now > record.expire_at_unix_ms {
@@ -504,7 +516,8 @@ impl MarketingStore for MemoryCommerceStore {
         member_id: Option<&str>,
     ) -> CommerceResult<Vec<BargainRecordView>> {
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         for record in state.bargain_records.values_mut() {
             if record.status == "in_progress" && now > record.expire_at_unix_ms {
                 record.status = "failed".into();
@@ -544,7 +557,8 @@ impl MarketingStore for MemoryCommerceStore {
         member_id: &str,
         order_id: &str,
     ) -> CommerceResult<BargainRecordView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let mut record = state
             .bargain_records
             .get(record_id)
@@ -571,7 +585,8 @@ impl MarketingStore for MemoryCommerceStore {
         Ok(bargain_view(&state, &record))
     }
     async fn list_points_activities(&self) -> CommerceResult<Vec<PointsActivity>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<PointsActivity> = state.points_activities.values().cloned().collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.created_at_unix_ms));
         Ok(rows)
@@ -600,7 +615,8 @@ impl MarketingStore for MemoryCommerceStore {
             ));
         }
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if !state
             .products
             .values()
@@ -635,7 +651,8 @@ impl MarketingStore for MemoryCommerceStore {
             return Err(CommerceError::Invalid("checkout_no required".into()));
         }
         let activity = {
-            let state = self.state.lock().expect("commerce");
+            let state_handle = self.scope_state();
+            let state = state_handle.lock().expect("commerce");
             state
                 .points_activities
                 .get(activity_id)
@@ -688,7 +705,8 @@ impl MarketingStore for MemoryCommerceStore {
             ));
         }
         let outcome = {
-            let mut state = self.state.lock().expect("commerce");
+            let state_handle = self.scope_state();
+            let mut state = state_handle.lock().expect("commerce");
             if let Some(existing) = state
                 .points_redeems
                 .values()
@@ -738,7 +756,8 @@ impl MarketingStore for MemoryCommerceStore {
             Ok(paid) => Ok(paid),
             Err(error) => {
                 {
-                    let mut state = self.state.lock().expect("commerce");
+                    let state_handle = self.scope_state();
+                    let mut state = state_handle.lock().expect("commerce");
                     if let Some(activity_now) = state.points_activities.get_mut(activity_id) {
                         activity_now.stock += 1;
                     }
@@ -770,7 +789,8 @@ impl MarketingStore for MemoryCommerceStore {
         }
     }
     async fn list_flash_sales(&self) -> CommerceResult<Vec<FlashSale>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<FlashSale> = state.flash_sales.values().cloned().collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.created_at_unix_ms));
         Ok(rows)
@@ -794,7 +814,8 @@ impl MarketingStore for MemoryCommerceStore {
             return Err(CommerceError::Invalid("flash sale needs items".into()));
         }
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if sale.id.is_empty() {
             sale.id = id("flash");
             sale.created_at_unix_ms = now;
@@ -851,7 +872,8 @@ impl MarketingStore for MemoryCommerceStore {
         Ok(sale)
     }
     async fn list_full_reductions(&self) -> CommerceResult<Vec<FullReduction>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<FullReduction> = state.full_reductions.values().cloned().collect();
         rows.sort_by_key(|row| std::cmp::Reverse(row.created_at_unix_ms));
         Ok(rows)
@@ -879,7 +901,8 @@ impl MarketingStore for MemoryCommerceStore {
         }
         reduction.currency = validate_currency(&reduction.currency)?;
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if state.full_reductions.values().any(|other| {
             other.id != reduction.id
                 && other.name == reduction.name
@@ -908,7 +931,8 @@ impl MarketingStore for MemoryCommerceStore {
         tenant_id: Option<&str>,
         include_global: bool,
     ) -> CommerceResult<Vec<Coupon>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<Coupon> = state
             .coupons
             .values()
@@ -954,7 +978,8 @@ impl MarketingStore for MemoryCommerceStore {
             return Err(CommerceError::Invalid("coupon quota is invalid".into()));
         }
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if state.coupons.values().any(|other| {
             other.id != coupon.id
                 && other.code == coupon.code
@@ -984,7 +1009,8 @@ impl MarketingStore for MemoryCommerceStore {
     ) -> CommerceResult<CouponClaimView> {
         let code = code.trim().to_ascii_uppercase();
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let coupon = state
             .coupons
             .values()
@@ -1032,7 +1058,8 @@ impl MarketingStore for MemoryCommerceStore {
         tenant_id: &str,
         member_id: &str,
     ) -> CommerceResult<Vec<CouponClaimView>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<CouponClaimView> = state
             .claims
             .values()

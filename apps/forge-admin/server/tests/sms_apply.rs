@@ -4,7 +4,8 @@ use forge_admin_server::wiring::integrations_runtime::{
     IntegrationsRuntime, StorageRuntimeDefaults,
 };
 use forge_module_integrations::{
-    empty_platform_secrets, ConnectionStore, IntegrationApply, MemoryConnectionStore,
+    empty_platform_secrets, ConnectionScope, ConnectionStore, IntegrationApply,
+    MemoryConnectionStore,
 };
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_storage::{LocalObjectStore, ObjectStoreRegistry};
@@ -47,6 +48,7 @@ async fn applying_aliyun_enables_campaign_sms() {
     let (runtime, store, _root) = harness();
     store
         .upsert(
+            &ConnectionScope::Deployment,
             "aliyun_sms",
             "sms",
             true,
@@ -75,6 +77,7 @@ async fn applying_tencent_enables_campaign_sms() {
     let (runtime, store, _root) = harness();
     store
         .upsert(
+            &ConnectionScope::Deployment,
             "tencent_sms",
             "sms",
             true,

@@ -7,6 +7,8 @@
 //! - Data Scope → [`AdminPolicy::record_scope`] → attached on [`SecuredQuery`]
 
 mod action;
+pub mod approvals;
+pub mod usage;
 mod audit;
 mod contribution;
 mod error;
@@ -14,6 +16,7 @@ pub mod feature_gate;
 pub mod field_validation;
 mod field_value;
 mod admin_route_scope;
+mod menu_surface;
 mod menu_seed;
 mod meta;
 mod shell_pack;
@@ -58,7 +61,10 @@ pub use projection::{
 pub use xlsx::{export_bytes, import_rows};
 
 pub use action::{visible_actions, ActionContext, ActionFuture, ActionHandler, ActionOutcome};
-pub use audit::{AuditEntry, AuditFilter, AuditFuture, AuditSink, MemoryAuditLog};
+pub use audit::{
+    audit_scope_from_context, AuditDataScope, AuditEntry, AuditFilter, AuditFuture, AuditSink,
+    MemoryAuditLog,
+};
 pub use error::{AdminError, AdminResult};
 pub use feature_gate::{FeatureGate, SharedFeatureGate};
 pub use field_validation::CompiledFieldValidator;
@@ -76,6 +82,7 @@ pub use forge_kernel::core::{
 pub use menu_seed::append_audit;
 pub use admin_route_scope::{AdminRouteScope, AdminRouteScopeContribution};
 pub use menu_seed::{button_seed, i18n_map, ApplicationSurface, MenuSeed, SharedAudit};
+pub use menu_surface::MenuSurface;
 pub use shell_pack::{
     ApplicationSurfaceContribution, ShellIncludes, ShellPack, ShellPackContribution,
 };

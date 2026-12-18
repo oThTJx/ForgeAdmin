@@ -153,19 +153,18 @@ fn session_validator_checks_active_version_and_entry() {
         perm_version: 3,
         entry_allowlist: vec!["ops-console".into()],
     };
-    let mut session = forge_auth::SessionRecord {
-        session_id: "s1".into(),
-        user_id: "u1".into(),
-        permissions: vec![],
-        perm_version: 3,
-        entry_id: Some("ops-console".into()),
-        created_at_unix: 1,
-        expires_at_unix: None,
-            tenant: forge_auth::TenantBinding::single_default(),
-
-    product_id: None,
-
-    };
+    let mut session = forge_auth::SessionRecord::build(
+        "s1",
+        "u1",
+        vec![],
+        3,
+        Some("ops-console".into()),
+        1,
+        None,
+        forge_auth::TenantBinding::single_default(),
+        None,
+    )
+    .unwrap();
     assert!(SessionValidator::validate_principal(&session, &state).is_ok());
 
     session.perm_version = 2;

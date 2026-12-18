@@ -293,6 +293,10 @@ impl<S: OutboxStore> OutboxAppender for OutboxAppenderAdapter<S> {
             let envelope = EventEnvelope::new(event.tenant, event.topic, event.payload)
                 .with_id(event.id)
                 .version(1);
+            let envelope = match event.tenant_product_id {
+                Some(id) => envelope.with_tenant_product_id(id),
+                None => envelope,
+            };
             self.store
                 .append_in(tx, envelope)
                 .await

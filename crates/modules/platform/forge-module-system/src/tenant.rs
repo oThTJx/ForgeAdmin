@@ -138,14 +138,20 @@ pub fn actor_access(
     user: &CurrentUser,
     scope: &TenantScope,
 ) -> Result<Option<TenantAccess>, WebError> {
+    // Control shell (Global binding): deployment directory. A selected
+    // `TENANT_CONTEXT_ATTR` narrows a platform operator into that tenant's
+    // directory without changing the session domain.
+    if is_platform_domain_actor(user) {
+        if let Some(tenant) = attrs_tenant_context(&user.user.attrs) {
+            let tenant = validate_tenant_id(tenant)
+                .map_err(|_| WebError::Forbidden("tenant_invalid".into()))?;
+            return Ok(Some(TenantAccess::Tenant(tenant)));
+        }
+        return Ok(Some(TenantAccess::All));
+    }
     match scope {
         TenantScope::Single => Ok(Some(TenantAccess::Tenant(SINGLE_TENANT_ID.into()))),
         TenantScope::Multi => {
-            // Platform-domain sessions are deployment-wide; tenant is a list
-            // filter, never a session context.
-            if is_platform_domain_actor(user) {
-                return Ok(Some(TenantAccess::All));
-            }
             if is_super_admin_actor(user) {
                 return Ok(Some(match attrs_tenant_context(&user.user.attrs) {
                     Some(tenant) => {
@@ -153,7 +159,6 @@ pub fn actor_access(
                             .map_err(|_| WebError::Forbidden("tenant_invalid".into()))?;
                         TenantAccess::Tenant(tenant)
                     }
-                    // Global binding (or unbound platform): deployment-wide All.
                     None => TenantAccess::All,
                 }));
             }
@@ -266,6 +271,29 @@ pub async fn validate_tenant_role_ids(
     Ok(())
 }
 
+/// Deployment membership may only reference deployment-scope roles.
+pub async fn validate_deployment_role_ids(
+    catalog: &dyn crate::catalog::CatalogStore,
+    role_ids: &[String],
+) -> Result<(), String> {
+    let mut seen = std::collections::BTreeSet::new();
+    for id in role_ids {
+        if !seen.insert(id.as_str()) {
+            continue;
+        }
+        match catalog.get_platform_role(id.clone()).await? {
+            Some(role) if role.scope == crate::catalog::RoleScope::Deployment => {}
+            Some(_) => {
+                return Err(format!("membership.role.not_deployment: {id}"));
+            }
+            None => {
+                return Err(format!("membership.role.unknown: {id}"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Role ids a membership may hold: the tenant roles it already references,
 /// filtered to rows that still exist in that tenant.
 pub async fn live_membership_role_ids(
@@ -340,6 +368,7 @@ mod tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
         product_id: None,
+            effective_permissions: None,
         }
     }
 
@@ -400,10 +429,13 @@ mod tests {
     }
 
     #[test]
-    fn platform_admin_sees_all_until_a_context_is_selected() {
+    fn platform_domain_sees_deployment_directory_until_a_context_is_selected() {
         let admin = platform_actor(Some("default"));
         let access = actor_access(&admin, &MULTI).unwrap();
         assert_eq!(access, Some(TenantAccess::All));
+        // `All` is the control-shell directory (deployment members), not a
+        // cross-tenant peek — visibility of a tenant id stays true for access
+        // predicates that only check the access enum.
         assert!(access_visible(access.as_ref(), Some("b")));
 
         let mut with_context = platform_actor(Some("default"));

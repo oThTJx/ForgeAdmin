@@ -53,6 +53,17 @@ pub fn previous_host_version() -> Option<i64> {
     versions.get(versions.len() - 2).copied()
 }
 
+/// Whether release evidence must include the N-1 upgrade half.
+///
+/// Release pipelines set `FORGE_REQUIRE_UPGRADE_GATE=1`; a binary that carries
+/// a single host version then fails the gate instead of silently skipping the
+/// half that proves upgrades work.
+pub fn upgrade_gate_required() -> bool {
+    std::env::var("FORGE_REQUIRE_UPGRADE_GATE")
+        .map(|value| value.trim() == "1")
+        .unwrap_or(false)
+}
+
 /// Module fragments compiled into this binary (generated from `modules.toml`).
 pub fn all_module_fragments() -> Vec<MigrationFragment> {
     let mut out = Vec::new();
@@ -125,7 +136,11 @@ mod tests {
         assert_eq!(migrations[0].name, "schema-baseline");
         assert!(HOST_SCHEMA_BASELINE.contains("CREATE TABLE public.forge_users"));
         assert!(HOST_SCHEMA_BASELINE.contains("is_super_admin"));
-        assert!(HOST_SCHEMA_BASELINE.contains("product_id text NOT NULL"));
+        assert!(HOST_SCHEMA_BASELINE.contains("surface text DEFAULT 'control'"));
+        assert!(HOST_SCHEMA_BASELINE.contains("CREATE TABLE public.forge_activation_tickets"));
+        assert!(!HOST_SCHEMA_BASELINE.contains("forge_product_menu_scope"));
+        assert!(!HOST_SCHEMA_BASELINE.contains("menu_mode"));
+        assert!(!HOST_SCHEMA_BASELINE.contains("product_id text NOT NULL"));
     }
 
     #[test]

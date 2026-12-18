@@ -75,11 +75,16 @@ impl MessagingService {
                     .await
                     .map_err(ApiError::Internal)?;
                 if let Some(seq) = inserted_seq {
+                    let binding = match recipient.data_scope {
+                        forge_module_messaging_api::InboxDataScope::Deployment => {
+                            forge_auth::TenantBinding::Global
+                        }
+                        forge_module_messaging_api::InboxDataScope::Tenant => {
+                            forge_auth::TenantBinding::tenant(recipient.tenant_id.clone())
+                        }
+                    };
                     self.hub.publish_notification(
-                        &RealtimeKey::new(
-                            &recipient.id,
-                            forge_auth::TenantBinding::tenant(recipient.tenant_id.clone()),
-                        ),
+                        &RealtimeKey::new(&recipient.id, binding),
                         json!({
                             "id": row.id,
                             "title": row.title,
@@ -132,6 +137,7 @@ impl MessagingService {
         let recipient = Recipient {
             kind,
             id: user_id.to_string(),
+            data_scope: forge_module_messaging_api::InboxDataScope::Tenant,
             tenant_id: tenant.to_string(),
         };
         let contact = self

@@ -12,6 +12,10 @@ pub const TENANT_ATTR: &str = "tenant";
 /// Row / AdminResource field used by `PermissionPolicy::enforce_tenant`.
 pub const TENANT_ID_FIELD: &str = "tenant_id";
 
+/// Trusted tenant-product instance context (`tenant_product_id`) stamped by
+/// the session middleware; never accepted from request headers/payloads.
+pub const TENANT_PRODUCT_ATTR: &str = "tenant_product_id";
+
 /// Platform-operator tenant context (selected tenant in the Admin console).
 ///
 /// Set only by the host auth middleware for wildcard (`*`) actors. It scopes
@@ -47,4 +51,12 @@ pub fn attrs_tenant_context(attrs: &AttrMap) -> Option<&str> {
 
 pub fn identity_tenant_context(identity: &Identity) -> Option<&str> {
     attrs_tenant_context(&identity.attrs)
+}
+
+/// Trusted tenant-product instance id from attrs, if present and non-empty.
+pub fn attrs_tenant_product(attrs: &AttrMap) -> Option<&str> {
+    attrs
+        .get(TENANT_PRODUCT_ATTR)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
 }

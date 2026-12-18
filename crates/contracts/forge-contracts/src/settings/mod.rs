@@ -42,13 +42,16 @@ impl SettingsValueType {
     }
 }
 
-/// Settings row scope. Deployment rows have `tenant_id IS NULL`; tenant rows
-/// always carry a real tenant id.
+/// Settings row scope (three-layer model 2026-12-18):
+/// - `Deployment` (Platform): `tenant_id NULL`, `tenant_product_id NULL`
+/// - `Tenant`: real tenant, no product
+/// - `TenantProduct`: real tenant + stable `tenant_product_id`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SettingsScope {
     Deployment,
     Tenant,
+    TenantProduct,
 }
 
 impl SettingsScope {
@@ -56,6 +59,7 @@ impl SettingsScope {
         match self {
             Self::Deployment => "deployment",
             Self::Tenant => "tenant",
+            Self::TenantProduct => "tenant_product",
         }
     }
 
@@ -64,6 +68,7 @@ impl SettingsScope {
         match self {
             Self::Deployment => "settings.deployment.write",
             Self::Tenant => "settings.tenant.write",
+            Self::TenantProduct => "settings.product.write",
         }
     }
 }
@@ -76,6 +81,7 @@ impl SettingsScope {
 pub enum SettingsWriteAuthority {
     Deployment,
     Tenant,
+    TenantProduct,
 }
 
 impl SettingsWriteAuthority {
@@ -83,6 +89,7 @@ impl SettingsWriteAuthority {
         match self {
             Self::Deployment => SettingsScope::Deployment,
             Self::Tenant => SettingsScope::Tenant,
+            Self::TenantProduct => SettingsScope::TenantProduct,
         }
     }
 }

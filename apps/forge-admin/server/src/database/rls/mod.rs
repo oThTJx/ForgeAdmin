@@ -60,6 +60,14 @@ pub const TENANT_RLS_EXEMPT: &[(&str, &str)] = &[
         "relay claims across tenants; EventEnvelope carries TenantScope",
     ),
     (
+        "forge_jobs",
+        "queue enqueue/claim runs across tenants; JobEnvelope carries scope",
+    ),
+    (
+        "forge_jobs_dead",
+        "queue dead-letter operations run across tenants; JobEnvelope carries scope",
+    ),
+    (
         "forge_file_upload_intents",
         "public signed upload token resolves the intent before tenant context exists",
     ),
@@ -80,20 +88,8 @@ pub const TENANT_RLS_EXEMPT: &[(&str, &str)] = &[
         "written by operator verification tooling on the boundary path",
     ),
     (
-        "forge_integration_connections",
-        "provider credentials are deployment/tenant config applied at boot",
-    ),
-    (
         "forge_integration_secrets",
         "provider secrets are resolved at boot for every tenant",
-    ),
-    (
-        "integration_applications",
-        "merchant application lookup precedes webhook tenant resolution",
-    ),
-    (
-        "integration_merchant_credentials",
-        "merchant credential lookup precedes webhook tenant resolution",
     ),
     (
         "integration_provider_trust_keys",
@@ -121,7 +117,7 @@ pub async fn verify(db: &PgDatabase) -> Result<(), String> {
               SELECT 1 FROM information_schema.columns col
               WHERE col.table_schema = 'public'
                 AND col.table_name = c.relname
-                AND col.column_name = 'tenant_id'
+                AND col.column_name IN ('tenant_id', 'tenant_product_id')
           )
         ORDER BY c.relname
         "#,

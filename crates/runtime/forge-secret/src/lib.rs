@@ -14,6 +14,101 @@ use forge_kernel::HotSwap;
 use serde::{Deserialize, Serialize};
 
 pub use forge_config::SecretString;
+pub mod envelope;
+
+/// Seals every value with the AEAD envelope before handing it to `inner`.
+///
+/// Rotation is a first-class operation: the previous key stays usable for
+/// decryption only until its window ends.
+pub struct EnvelopeSecretStore {
+    inner: Arc<dyn SecretStore>,
+    ring: std::sync::RwLock<envelope::KeyRing>,
+}
+
+impl EnvelopeSecretStore {
+    pub fn new(inner: Arc<dyn SecretStore>, ring: envelope::KeyRing) -> Self {
+        Self {
+            inner,
+            ring: std::sync::RwLock::new(ring),
+        }
+    }
+
+    pub async fn rotate(
+        &self,
+        version: u32,
+        key: [u8; 32],
+        previous_valid_until_unix: u64,
+    ) -> Result<(), SecretError> {
+        let mut ring = self
+            .ring
+            .write()
+            .map_err(|_| SecretError::new("SECRET_KEYRING_POISONED", "key ring lock poisoned"))?;
+        ring.rotate(version, key, previous_valid_until_unix);
+        Ok(())
+    }
+}
+
+fn envelope_now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_secs())
+        .unwrap_or(0)
+}
+
+#[async_trait]
+impl SecretStore for EnvelopeSecretStore {
+    async fn resolve(&self, reference: &SecretRef) -> Result<SecretString, SecretError> {
+        // Environment references are plain configuration, not stored secrets:
+        // sealing only applies to vault paths, so a deployment can keep using
+        // env-provided credentials with the envelope enabled.
+        if !matches!(reference, SecretRef::Vault(_)) {
+            return self.inner.resolve(reference).await;
+        }
+        use base64::Engine;
+        let sealed = self.inner.resolve(reference).await?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(sealed.reveal().as_bytes())
+            .map_err(|_| {
+                SecretError::new("SECRET_DECRYPT_FAILED", "sealed value is not valid base64")
+            })?;
+        let plain = {
+            let ring = self.ring.read().map_err(|_| {
+                SecretError::new("SECRET_KEYRING_POISONED", "key ring lock poisoned")
+            })?;
+            ring.open(&bytes, envelope_now_unix()).map_err(|error| {
+                SecretError::new(error.as_str(), "sealed value could not be opened")
+            })?
+        };
+        let plain = String::from_utf8(plain).map_err(|_| {
+            SecretError::new("SECRET_DECRYPT_FAILED", "secret is not valid UTF-8")
+        })?;
+        Ok(SecretString::new(plain))
+    }
+
+    async fn put(&self, reference: &SecretRef, value: SecretString) -> Result<(), SecretError> {
+        if !matches!(reference, SecretRef::Vault(_)) {
+            return self.inner.put(reference, value).await;
+        }
+        use base64::Engine;
+        let sealed = {
+            let ring = self.ring.read().map_err(|_| {
+                SecretError::new("SECRET_KEYRING_POISONED", "key ring lock poisoned")
+            })?;
+            ring.seal(value.reveal().as_bytes())
+                .map_err(|error| SecretError::new(error.as_str(), "secret could not be sealed"))?
+        };
+        let encoded = base64::engine::general_purpose::STANDARD.encode(sealed);
+        self.inner.put(reference, SecretString::new(encoded)).await
+    }
+
+    async fn delete(&self, reference: &SecretRef) -> Result<(), SecretError> {
+        self.inner.delete(reference).await
+    }
+
+    async fn exists(&self, reference: &SecretRef) -> Result<bool, SecretError> {
+        self.inner.exists(reference).await
+    }
+}
 
 /// Reference to secret material — never carries the secret itself.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

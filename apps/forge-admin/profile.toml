@@ -22,7 +22,7 @@ permission = "runs.create"
 # cargo build -p forge-admin-server --no-default-features --features "<本列表>"
 features = [
   "crm", "member", "module-ai",
-  "module-payment", "payment-wechat", "payment-alipay",
+  "module-messaging-business", "module-payment", "payment-wechat", "payment-alipay",
   "module-distribution", "module-mall", "module-cms",
   "profile-health", "profile-worker",
   "module-console",

@@ -86,7 +86,7 @@ pub use unsubscribe::PgOptoutStore;
 
 use forge_admin_runtime::{
     button_seed, i18n_map, AdminActionSpec, AdminFieldSpec, AdminResourceContribution,
-    AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MigrationContribution,
+    AdminResourceSpec, ColumnType, MenuContribution, MenuSeed, MenuSurface, MigrationContribution,
     MigrationFragment, PermissionContribution, ResourceDataProvider, ResourceProviderContribution,
     TableResourceProvider,
 };
@@ -221,6 +221,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
     vec![
         MenuSeed {
             id: "ops.messaging".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: Some("ops".into()),
             title: "消息".into(),
             title_i18n: i18n_map("消息", "Messaging"),
@@ -235,6 +236,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "ops.messaging.inbox".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: Some("ops.messaging".into()),
             title: "收件箱".into(),
             title_i18n: i18n_map("收件箱", "Inbox"),
@@ -249,6 +251,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "ops.messaging.campaigns".into(),
+            surface: Some(MenuSurface::Capability),
             parent_id: Some("ops.messaging".into()),
             title: "广播".into(),
             title_i18n: i18n_map("广播", "Campaigns"),
@@ -270,6 +273,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "All audiences",
             1,
             MODULE_ID,
+            MenuSurface::Capability,
         ),
         button_seed(
             "ops.messaging.campaigns",
@@ -278,9 +282,11 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Department audiences",
             2,
             MODULE_ID,
+            MenuSurface::Capability,
         ),
         MenuSeed {
             id: "ops.messaging.deliveries".into(),
+            surface: Some(MenuSurface::Capability),
             parent_id: Some("ops.messaging".into()),
             title: "投递".into(),
             title_i18n: i18n_map("投递", "Deliveries"),
@@ -300,6 +306,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Manage inbox",
             1,
             MODULE_ID,
+            MenuSurface::Base,
         ),
         button_seed(
             "ops.messaging.campaigns",
@@ -308,6 +315,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Create campaign",
             3,
             MODULE_ID,
+            MenuSurface::Capability,
         ),
         button_seed(
             "ops.messaging.campaigns",
@@ -316,6 +324,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Send campaign",
             4,
             MODULE_ID,
+            MenuSurface::Capability,
         ),
         button_seed(
             "ops.messaging.deliveries",
@@ -324,9 +333,11 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "View delivery PII",
             1,
             MODULE_ID,
+            MenuSurface::Capability,
         ),
         MenuSeed {
             id: "ops.messaging.suppressions".into(),
+            surface: Some(MenuSurface::Capability),
             parent_id: Some("ops.messaging".into()),
             title: "抑制名单".into(),
             title_i18n: i18n_map("抑制名单", "Suppressions"),
@@ -346,6 +357,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Manage suppressions",
             1,
             MODULE_ID,
+            MenuSurface::Capability,
         ),
         button_seed(
             "ops.messaging.inbox",
@@ -354,9 +366,11 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Manage preferences",
             2,
             MODULE_ID,
+            MenuSurface::Base,
         ),
         MenuSeed {
             id: "ops.messaging.templates".into(),
+            surface: Some(MenuSurface::Capability),
             parent_id: Some("ops.messaging".into()),
             title: "模板".into(),
             title_i18n: i18n_map("模板", "Templates"),
@@ -376,6 +390,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Manage templates",
             1,
             MODULE_ID,
+            MenuSurface::Capability,
         ),
         button_seed(
             "ops.messaging.templates",
@@ -384,6 +399,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Test send",
             2,
             MODULE_ID,
+            MenuSurface::Capability,
         ),
         button_seed(
             "ops.messaging.templates",
@@ -392,6 +408,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             "Manage opt-outs",
             3,
             MODULE_ID,
+            MenuSurface::Capability,
         ),
     ]
 }

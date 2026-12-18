@@ -29,6 +29,12 @@ pub(crate) const ENTRIES: &[ModuleEntry] = &[
         descriptor: forge_module_messaging::MessagingModule::catalog_descriptor,
         build: ModuleBuild::Host(crate::module_builds::forge_module_messaging),
     },
+    #[cfg(feature = "module-messaging-business")]
+    ModuleEntry {
+        id: "forge.module.messaging_business",
+        descriptor: forge_module_messaging_business::catalog_descriptor,
+        build: ModuleBuild::Host(crate::module_builds::forge_module_messaging_business),
+    },
     ModuleEntry {
         id: "forge.module.integrations",
         descriptor: forge_module_integrations::IntegrationsModule::catalog_descriptor,

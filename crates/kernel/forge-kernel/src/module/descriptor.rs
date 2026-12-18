@@ -107,8 +107,8 @@ impl ModuleDescriptor {
 
     /// Kernel-generic validation (no Capability catalog / forge-contracts link).
     ///
-    /// Enforces ADR-030 R1: Hosted has hosts; every other kind has none; a host
-    /// is not self.
+    /// Enforces ADR-030 R1: Hosted declares 1..N hosts; every other kind has
+    /// none; a host is not self.
     pub fn validate(&self) -> ModuleResult<()> {
         if self.id.as_str().trim().is_empty() {
             return Err(ModuleError::Message(
@@ -117,7 +117,7 @@ impl ModuleDescriptor {
         }
         match self.module_kind {
             ModuleKind::Hosted => {
-                if self.hosts.len() != 1 {
+                if self.hosts.is_empty() {
                     return Err(ModuleError::HostedMissingHosts {
                         module: self.id.clone(),
                     });

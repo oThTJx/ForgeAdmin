@@ -1,5 +1,11 @@
 //! Host operational jobs (feature-gated where applicable).
 
+pub mod system_jobs;
+pub use system_jobs::{
+    PgTenantProjection, PgTenantPurge, TenantProjectionJob, TenantPurgeJob, READ_MODEL_JOB,
+    TENANT_PURGE_JOB,
+};
+
 #[cfg(feature = "agent-run")]
 pub mod run_retention;
 #[cfg(feature = "agent-run")]

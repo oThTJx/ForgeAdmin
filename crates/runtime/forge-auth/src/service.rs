@@ -5,7 +5,7 @@ use crate::session::{expiry_from_ttl, new_session_id, unix_now, SessionRecord, S
 use crate::user::{
     require_active, PrincipalState, SessionValidator, UserAccount, UserDirectory, UserStatus,
 };
-use forge_kernel::core::{permissions_grant, EntryId, Identity, SessionInvalidation};
+use forge_kernel::core::{EntryId, Identity, SessionInvalidation};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -147,7 +147,30 @@ where
         // Missing-user paths still run verify against a stable dummy hash so
         // timing does not trivially enumerate usernames.
         static DUMMY_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        let user = self.users.find_by_username(username).await?;
+        let mut user = self.users.find_by_username(username).await?;
+        if user.is_none() && username.contains('@') {
+            let needle = username.trim().to_lowercase();
+            let matches: Vec<_> = self
+                .users
+                .list()
+                .await?
+                .into_iter()
+                .filter(|u| {
+                    u.attrs
+                        .get("email")
+                        .map(|v| v.trim().to_lowercase())
+                        .as_deref()
+                        == Some(needle.as_str())
+                })
+                .collect();
+            if matches.len() > 1 {
+                return Err(AuthError::Forbidden("identifier_ambiguous"));
+            }
+            user = match matches.into_iter().next() {
+                Some(found) => Some(found),
+                None => self.users.find_by_email(username).await?,
+            };
+        }
         let encoded = if let Some(u) = user.as_ref() {
             u.password.clone()
         } else {
@@ -175,17 +198,18 @@ where
             return Err(AuthError::Forbidden("entry_not_allowed"));
         }
         let now = unix_now();
-        let session = SessionRecord {
-            session_id: new_session_id(),
-            user_id: user.id.clone(),
-            permissions: user.permissions.clone(),
-            perm_version: user.perm_version,
-            entry_id: entry_id.map(str::to_string),
-            created_at_unix: now,
-            expires_at_unix: expiry_from_ttl(self.session_ttl, now),
-            tenant: crate::session::TenantBinding::single_default(),
-            product_id: None,
-        };
+        let session = SessionRecord::build(
+            new_session_id(),
+            user.id.clone(),
+            user.permissions.clone(),
+            user.perm_version,
+            entry_id.map(str::to_string),
+            now,
+            expiry_from_ttl(self.session_ttl, now),
+            crate::session::TenantBinding::single_default(),
+            None,
+        )
+        .map_err(AuthError::Message)?;
         self.sessions.create(session.clone()).await?;
         Ok(session)
     }
@@ -205,22 +229,16 @@ where
             return Err(AuthError::Unauthorized("session expired"));
         }
 
-        let mut user = self
+        let user = self
             .users
             .find_by_id(&session.user_id)
             .await?
             .ok_or(AuthError::Unauthorized("user missing"))?;
 
-        // Session cache is not authoritative: active flag, perm_version, and
-        // entry allow-list always come from the directory.
+        // Session cache is not authoritative: active flag, perm_version, entry
+        // allow-list and permissions are resolved from the directory/catalog.
         let state = PrincipalState::from_user(&user);
         SessionValidator::validate_principal(&session, &state)?;
-
-        // Tenant authority is membership-scoped. The snapshot is written at
-        // login / tenant switch and refreshed by revocation on role changes.
-        if matches!(session.tenant, crate::session::TenantBinding::Tenant { .. }) && !user.is_super_admin {
-            user.permissions = session.permissions.clone();
-        }
 
         let identity = Identity {
             user_id: Some(user.id.clone()),
@@ -229,19 +247,6 @@ where
             perm_version: user.perm_version,
         };
 
-        Ok((session, user, identity))
-    }
-
-    pub async fn require_permission(
-        &self,
-        session_id: &str,
-        permission: &str,
-    ) -> AuthResult<(SessionRecord, UserAccount, Identity)> {
-        let (session, user, identity) = self.authenticate(session_id).await?;
-        let ok = permissions_grant(user.permissions.iter().map(String::as_str), permission);
-        if !ok {
-            return Err(AuthError::Forbidden("missing permission"));
-        }
         Ok((session, user, identity))
     }
 

@@ -6,8 +6,8 @@
 
 use super::tenants::require_platform_console;
 use super::*;
-use crate::app_catalog::SharedAppCatalog;
-use crate::catalog::RoleRecord;
+use crate::app_catalog::{resolve_menu_owner_id, SharedAppCatalog};
+use crate::catalog::{MenuRecord, RoleRecord};
 use crate::product_catalog::{Product, SharedProductRegistry};
 use crate::tenant::SharedTenantScope;
 use forge_admin_runtime::{append_audit, SharedAudit};
@@ -15,74 +15,154 @@ use std::collections::{BTreeSet, HashMap};
 use axum::extract::{Path, State};
 use axum::Json;
 
-/// Menu ids must exist and belong to the scope's application. Runtime filtering
-/// tolerates removed menus; this save-time check keeps configured products
-/// coherent (no cross-app menus, no typos).
+/// Every capability menu id in a product must exist, be a capability menu, and
+/// belong to either one of the product's selected applications or one of its
+/// selected Hosted features.
 async fn validate_menu_scope(
     apps: &crate::app_catalog::AppCatalog,
     catalog: &dyn crate::catalog::CatalogStore,
     product: &Product,
 ) -> Result<(), WebError> {
-    use crate::product_catalog::ProductMenuMode;
-    if product.menu_mode != ProductMenuMode::Explicit {
-        return Ok(());
-    }
     let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
-    let by_id: HashMap<String, crate::catalog::MenuRecord> =
-        menus.into_iter().map(|menu| (menu.id.clone(), menu)).collect();
-    for scope in &product.menu_scope {
-        for id in &scope.menu_ids {
-            let menu = by_id
-                .get(id)
-                .ok_or_else(|| WebError::BadRequest("product_menu_unknown".into()))?;
-            let resolved = crate::app_catalog::resolve_menu_app_key(
-                &menu.id,
-                menu.owner_id.as_deref(),
-                menu.parent_id.as_deref(),
-                &by_id,
-                apps,
-            );
-            if resolved.as_deref() != Some(scope.app_key.as_str()) {
-                return Err(WebError::BadRequest(
-                    "product_menu_scope_cross_app".into(),
-                ));
-            }
+    let by_id: HashMap<String, MenuRecord> =
+        menus.iter().map(|menu| (menu.id.clone(), menu.clone())).collect();
+    for id in &product.capability_menu_ids {
+        let Some(menu) = by_id.get(id) else {
+            return Err(WebError::BadRequest("product_capability_menu_unknown".into()));
+        };
+        if menu.surface != crate::MenuSurface::Capability {
+            return Err(WebError::BadRequest("product_capability_menu_not_capability".into()));
+        }
+        let owner = resolve_menu_owner_id(
+            menu.id.as_str(),
+            menu.owner_id.as_deref(),
+            menu.parent_id.as_deref(),
+            &by_id,
+        );
+        let allowed = owner.as_deref().is_some_and(|owner| {
+            product.features.iter().any(|feature| feature == owner)
+                || apps
+                    .app_key_for_menu_owner(owner)
+                    .is_some_and(|app| product.apps.iter().any(|selected| selected == app))
+        });
+        if !allowed {
+            return Err(WebError::BadRequest(
+                "product_capability_menu_out_of_scope".into(),
+            ));
         }
     }
     Ok(())
 }
 
-/// Re-derive the product's system roles (deployment + assigned tenants) and
-/// clamp its business roles to the new menu ceiling.
-///
-/// Runs on **every** save, not only when the application set changed: menu and
-/// hosted-feature edits move the ceiling too. The store owns both the write and
-/// the holder resync, so the response never reflects an unsynced product.
-async fn sync_system_roles(
-    catalog: &dyn crate::catalog::CatalogStore,
-    users: &dyn forge_auth::UserDirectory,
-    inv: &dyn forge_kernel::core::SessionInvalidation,
-    products: &crate::product_catalog::ProductRegistry,
-    product: &Product,
-) -> Result<(), WebError> {
-    crate::role_product::sync_product_system_roles(
-        catalog,
-        users,
-        inv,
-        products.apps(),
-        products.hosted(),
-        product,
-    )
-    .await
-    .map_err(WebError::Internal)?;
-    Ok(())
+fn menu_json(menu: &MenuRecord, app_key: Option<&str>) -> Value {
+    json!({
+        "id": menu.id,
+        "title": menu.title,
+        "title_i18n": menu.title_i18n,
+        "parent_id": menu.parent_id,
+        "menu_type": menu.menu_type,
+        "app_key": app_key,
+        "owner_id": menu.owner_id,
+    })
 }
+
+fn build_product_options(
+    products: &crate::product_catalog::ProductRegistry,
+    menus: &[MenuRecord],
+) -> Value {
+    let by_id: HashMap<String, MenuRecord> =
+        menus.iter().map(|menu| (menu.id.clone(), menu.clone())).collect();
+    let hosted = products.hosted();
+    let capability_menus: Vec<Value> = menus
+        .iter()
+        .filter(|menu| menu.surface == crate::MenuSurface::Capability && menu.menu_type != "button")
+        .map(|menu| menu_json(menu, None))
+        .collect();
+    let base_menus: Vec<Value> = menus
+        .iter()
+        .filter(|menu| menu.surface == crate::MenuSurface::Base && menu.menu_type != "button")
+        .map(|menu| menu_json(menu, None))
+        .collect();
+    let apps: Vec<Value> = products
+        .apps()
+        .entries()
+        .iter()
+        .map(|entry| {
+            let app_menus: Vec<Value> = menus
+                .iter()
+                .filter(|menu| {
+                    menu.surface == crate::MenuSurface::Capability && menu.menu_type != "button"
+                })
+                .filter(|menu| {
+                    resolve_menu_owner_id(
+                        menu.id.as_str(),
+                        menu.owner_id.as_deref(),
+                        menu.parent_id.as_deref(),
+                        &by_id,
+                    )
+                    .and_then(|owner| {
+                        products
+                            .apps()
+                            .app_key_for_menu_owner(&owner)
+                            .map(str::to_string)
+                    })
+                    .as_deref()
+                        == Some(entry.app_key.as_str())
+                })
+                .map(|menu| menu_json(menu, Some(entry.app_key.as_str())))
+                .collect();
+            json!({
+                "app_key": entry.app_key,
+                "title": entry.title,
+                "menus": app_menus,
+            })
+        })
+        .collect();
+    let hosted_features: Vec<Value> = hosted
+        .enabled
+        .iter()
+        .map(|id| {
+            let feature_menus: Vec<&MenuRecord> = menus
+                .iter()
+                .filter(|menu| {
+                    menu.surface == crate::MenuSurface::Capability
+                        && menu.menu_type != "button"
+                        && resolve_menu_owner_id(
+                            menu.id.as_str(),
+                            menu.owner_id.as_deref(),
+                            menu.parent_id.as_deref(),
+                            &by_id,
+                        )
+                        .as_deref()
+                            == Some(id.as_str())
+                })
+                .collect();
+            let title = feature_menus
+                .first()
+                .map(|menu| menu.title.clone())
+                .unwrap_or_else(|| id.clone());
+            let host_apps = hosted.host_apps.get(id).cloned().unwrap_or_default();
+            json!({
+                "id": id,
+                "title": title,
+                "host_apps": host_apps,
+                "menus": feature_menus.iter().map(|menu| menu_json(menu, None)).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    json!({
+        "apps": apps,
+        "base_menus": base_menus,
+        "capability_menus": capability_menus,
+        "hosted_features": hosted_features,
+    })
+}
+
 
 /// Single-tenant invariant: the reserved `default` tenant holds **every**
 /// catalog product, so a product write moves the tenant assignment with it.
 ///
-/// - `create` reconciles **before** the new product's system roles are derived,
-///   so `default:sys:{product}` is built from the final assignment.
+/// - `create` reconciles the reserved tenant assignment with the catalog.
 /// - `delete` unassigns first: `product_in_use` refuses a delete while a tenant
 ///   still holds the product, and the tenant assignment is a derivation here,
 ///   not operator data to preserve.
@@ -115,13 +195,12 @@ async fn reconcile_single_tenant_products(
 /// `product_id`. Additive list-only fields — neither lives on [`Product`].
 struct ProductUsage {
     tenant_counts: HashMap<String, u64>,
-    role_counts: HashMap<String, u64>,
 }
 
 impl ProductUsage {
     /// Pure aggregation over the two deployment-wide row sets: distinct tenants
     /// per product and roles per product (system and business alike).
-    fn from_rows(tenant_products: &[(String, String)], roles: &[RoleRecord]) -> Self {
+    fn from_rows(tenant_products: &[(String, String)], _roles: &[RoleRecord]) -> Self {
         let mut tenants: HashMap<&str, BTreeSet<&str>> = HashMap::new();
         for (tenant_id, product_id) in tenant_products {
             tenants
@@ -129,18 +208,11 @@ impl ProductUsage {
                 .or_default()
                 .insert(tenant_id.as_str());
         }
-        let mut role_counts: HashMap<String, u64> = HashMap::new();
-        for role in roles {
-            if let Some(product_id) = role.product_id.as_deref() {
-                *role_counts.entry(product_id.to_owned()).or_default() += 1;
-            }
-        }
         Self {
             tenant_counts: tenants
                 .into_iter()
                 .map(|(product_id, tenant_ids)| (product_id.to_owned(), tenant_ids.len() as u64))
                 .collect(),
-            role_counts,
         }
     }
 
@@ -159,10 +231,6 @@ impl ProductUsage {
             map.insert(
                 "tenant_count".into(),
                 json!(self.tenant_counts.get(&product.id).copied().unwrap_or(0)),
-            );
-            map.insert(
-                "role_count".into(),
-                json!(self.role_counts.get(&product.id).copied().unwrap_or(0)),
             );
         }
         value
@@ -194,69 +262,9 @@ pub(crate) async fn product_options(
     require_any_perm(&user, &["system.product.access", "system.tenant.access"])?;
     require_platform_console(&user)?;
     let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
-    let by_id: HashMap<String, crate::catalog::MenuRecord> =
-        menus.iter().map(|menu| (menu.id.clone(), menu.clone())).collect();
-    let mut apps = Vec::new();
-    for entry in products.apps().entries() {
-        let packs = products
-            .shell_index()
-            .get(&entry.app_key)
-            .map(|view| {
-                view.packs
-                    .iter()
-                    .map(|pack| {
-                        json!({
-                            "id": pack.pack_id,
-                            "title": pack.title,
-                            "required": pack.required,
-                        })
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        let app_menus: Vec<Value> = menus
-            .iter()
-            .filter(|menu| menu.menu_type != "button")
-            .filter(|menu| {
-                crate::app_catalog::resolve_menu_app_key(
-                    &menu.id,
-                    menu.owner_id.as_deref(),
-                    menu.parent_id.as_deref(),
-                    &by_id,
-                    products.apps(),
-                )
-                .as_deref()
-                    == Some(entry.app_key.as_str())
-            })
-            .map(|menu| {
-                json!({
-                    "id": menu.id,
-                    "title": menu.title,
-                    "title_i18n": menu.title_i18n,
-                    "parent_id": menu.parent_id,
-                    "menu_type": menu.menu_type,
-                })
-            })
-            .collect();
-        apps.push(json!({
-            "app_key": entry.app_key,
-            "title": entry.title,
-            "packs": packs,
-            "menus": app_menus,
-        }));
-    }
-    let features: Vec<Value> = products
-        .hosted()
-        .enabled
-        .iter()
-        .map(|id| {
-            json!({
-                "id": id,
-                "host_app": products.hosted().host_apps.get(id),
-            })
-        })
-        .collect();
-    Ok(Json(json!({ "data": { "apps": apps, "features": features } })))
+    Ok(Json(json!({
+        "data": build_product_options(products.as_ref(), &menus)
+    })))
 }
 
 pub(crate) async fn create_product(
@@ -264,13 +272,13 @@ pub(crate) async fn create_product(
     State(catalog): State<SharedCatalog>,
     State(apps): State<SharedAppCatalog>,
     State(products): State<SharedProductRegistry>,
-    State(users): State<SharedUsers>,
-    State(inv): State<SharedInvalidation>,
     State(scope): State<SharedTenantScope>,
     State(shell_resolver): State<crate::SharedShellResolver>,
     State(audit): State<SharedAudit>,
-    Json(product): Json<Product>,
+    Json(body): Json<Value>,
 ) -> Result<Json<Value>, WebError> {
+    let product: Product =
+        serde_json::from_value(body).map_err(|error| WebError::BadRequest(error.to_string()))?;
     require_perm(&user, "system.product.update")?;
     require_platform_console(&user)?;
     if products.snapshot().get(&product.id).is_some() {
@@ -289,14 +297,6 @@ pub(crate) async fn create_product(
         scope.as_ref(),
         products.snapshot().as_ref(),
         None,
-    )
-    .await?;
-    sync_system_roles(
-        catalog.as_ref(),
-        users.as_ref(),
-        inv.as_ref(),
-        &products,
-        &product,
     )
     .await?;
     append_audit(
@@ -320,10 +320,13 @@ pub(crate) async fn update_product(
     State(products): State<SharedProductRegistry>,
     State(users): State<SharedUsers>,
     State(inv): State<SharedInvalidation>,
+    State(scope): State<SharedTenantScope>,
     State(shell_resolver): State<crate::SharedShellResolver>,
     State(audit): State<SharedAudit>,
-    Json(mut product): Json<Product>,
+    Json(body): Json<Value>,
 ) -> Result<Json<Value>, WebError> {
+    let mut product: Product =
+        serde_json::from_value(body).map_err(|error| WebError::BadRequest(error.to_string()))?;
     require_perm(&user, "system.product.update")?;
     require_platform_console(&user)?;
     let before = products
@@ -331,35 +334,53 @@ pub(crate) async fn update_product(
         .get(&id)
         .cloned()
         .ok_or(WebError::NotFound)?;
-    product.id = id;
+    product.id = id.clone();
     validate_menu_scope(apps.as_ref(), catalog.as_ref(), &product).await?;
-    let apps_changed = before.apps.iter().collect::<BTreeSet<_>>()
-        != product.apps.iter().collect::<BTreeSet<_>>();
+    let changed = before.apps != product.apps
+        || before.features != product.features
+        || before.capability_menu_ids != product.capability_menu_ids
+        || before.includes != product.includes;
+    let affected_tenants: BTreeSet<String> = catalog
+        .list_all_tenant_products()
+        .await
+        .map_err(WebError::Internal)?
+        .into_iter()
+        .filter(|(_, product_id)| product_id == &id)
+        .map(|(tenant_id, _)| tenant_id)
+        .collect();
     products
         .upsert(product.clone())
         .await
         .map_err(WebError::BadRequest)?;
-    if apps_changed {
-        let sync = crate::EntitlementSync {
-            catalog: catalog.as_ref(),
-            users: users.as_ref(),
-            inv: inv.as_ref(),
-            shell_resolver: shell_resolver.as_ref(),
-        };
-        sync.sync_product(&product.id)
+    if changed {
+        let snapshot = products.snapshot();
+        let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
+        crate::authz_sync::strip_all_tenant_grants_to_ceiling(
+            catalog.as_ref(),
+            users.as_ref(),
+            inv.as_ref(),
+            snapshot.as_ref(),
+            &menus,
+        )
+        .await
+        .map_err(WebError::Internal)?;
+        let single_default: Option<String> =
+            (scope.as_ref() == &crate::tenant::TenantScope::Single).then(|| "default".to_string());
+        for tenant_id in affected_tenants
+            .iter()
+            .cloned()
+            .chain(single_default.into_iter())
+        {
+            crate::authz_sync::revoke_tenant_member_sessions(
+                catalog.as_ref(),
+                inv.as_ref(),
+                tenant_id.as_str(),
+            )
             .await
             .map_err(WebError::Internal)?;
-    } else {
+        }
         shell_resolver.clear();
     }
-    sync_system_roles(
-        catalog.as_ref(),
-        users.as_ref(),
-        inv.as_ref(),
-        &products,
-        &product,
-    )
-    .await?;
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -409,26 +430,27 @@ pub(crate) async fn delete_product(
             WebError::Internal(error)
         }
     })?;
-    shell_resolver.clear();
-    // The product is gone, so no role may reference it: drop every role of the
-    // product in both domains (holders stripped before the row, sessions
-    // refreshed) or they keep granting menus of a product that no longer exists
-    // and become uneditable (the console cannot resolve the product).
-    //
-    // Accepted order: the product row is deleted **before** this cascade (the
-    // product store owns its own transaction), so a failure here leaves roles
-    // naming a product the catalog no longer has. That window is repaired at the
-    // next boot by `role_product::delete_orphan_product_roles`, which applies the
-    // same deletion (holder strip + row delete) to every role of a catalog-absent
-    // product — so the repair is the cascade, deferred, not a second policy.
-    crate::role_product::delete_product_roles(
+    let snapshot = products.snapshot();
+    let menus = catalog.list_menus().await.map_err(WebError::Internal)?;
+    let tenants = crate::authz_sync::strip_all_tenant_grants_to_ceiling(
         catalog.as_ref(),
         users.as_ref(),
         inv.as_ref(),
-        &id,
+        snapshot.as_ref(),
+        &menus,
     )
     .await
     .map_err(WebError::Internal)?;
+    for tenant_id in tenants {
+        crate::authz_sync::revoke_tenant_member_sessions(
+            catalog.as_ref(),
+            inv.as_ref(),
+            tenant_id.as_str(),
+        )
+        .await
+        .map_err(WebError::Internal)?;
+    }
+    shell_resolver.clear();
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -442,493 +464,209 @@ pub(crate) async fn delete_product(
     Ok(Json(json!({ "ok": true })))
 }
 
+
 #[cfg(test)]
 mod tests {
-    use super::ProductUsage;
-    use crate::catalog::RoleRecord;
+    use super::*;
+    use crate::app_catalog::{AppCatalog, PLATFORM_APP_KEY};
+    use crate::catalog::{MenuRecord, MemoryCatalog, MenuStore};
+    use crate::product_catalog::{
+        HostedFeatures, Product, ProductCatalog, ProductRegistry,
+    };
+    use forge_admin_runtime::{ApplicationSurface, ShellIncludes};
+    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
 
-    fn role(product_id: Option<&str>, system: bool) -> RoleRecord {
-        RoleRecord {
-            product_id: product_id.map(str::to_owned),
-            system,
-            ..RoleRecord::default()
+    fn descriptors() -> Vec<ModuleDescriptor> {
+        vec![
+            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
+            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
+            ModuleDescriptor::new("forge.module.distribution")
+                .module_kind(ModuleKind::Hosted)
+                .hosted_by(["forge.module.system", "forge.module.mall"]),
+        ]
+    }
+
+    fn surface(title: &str, home: &str) -> (String, ApplicationSurface) {
+        (
+            title.into(),
+            ApplicationSurface {
+                title: title.into(),
+                title_i18n: BTreeMap::new(),
+                icon: None,
+                sort: 1,
+                home_path: home.into(),
+                includes: ShellIncludes::default(),
+            },
+        )
+    }
+
+    fn apps() -> AppCatalog {
+        AppCatalog::build(
+            &descriptors(),
+            &[
+                surface("forge.module.system", "/"),
+                surface("forge.module.mall", "/biz/mall"),
+            ],
+        )
+        .expect("apps")
+    }
+
+    async fn menus() -> MemoryCatalog {
+        let catalog = MemoryCatalog::new();
+        catalog
+            .save_menu(MenuRecord {
+                id: "system.users".into(),
+                title: "Users".into(),
+                menu_type: "menu".into(),
+                surface: crate::MenuSurface::Base,
+                permission: Some("system.user.access".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_menu(MenuRecord {
+                id: "biz.mall".into(),
+                title: "Mall".into(),
+                menu_type: "menu".into(),
+                surface: crate::MenuSurface::Capability,
+                owner_id: Some("forge.module.mall".into()),
+                permission: Some("mall.access".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_menu(MenuRecord {
+                id: "biz.distribution".into(),
+                title: "Distribution".into(),
+                menu_type: "menu".into(),
+                surface: crate::MenuSurface::Capability,
+                owner_id: Some("forge.module.distribution".into()),
+                permission: Some("distribution.access".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_menu(MenuRecord {
+                id: "system.tenants".into(),
+                title: "Tenants".into(),
+                menu_type: "menu".into(),
+                surface: crate::MenuSurface::Control,
+                permission: Some("system.tenant.access".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+    }
+
+    fn product() -> Product {
+        Product {
+            id: "commerce".into(),
+            title: "Commerce".into(),
+            apps: vec!["forge.app.mall".into()],
+            features: vec!["forge.module.distribution".into()],
+            capability_menu_ids: vec!["biz.mall".into(), "biz.distribution".into()],
+            ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn capability_menus_must_belong_to_selected_apps_or_features() {
+        let catalog = menus().await;
+        let apps = apps();
+        validate_menu_scope(&apps, &catalog, &product())
+            .await
+            .expect("selected scope valid");
+
+        let mut missing_feature = product();
+        missing_feature.features.clear();
+        let err = validate_menu_scope(&apps, &catalog, &missing_feature)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:?}").contains("out_of_scope"), "{err:?}");
+
+        let mut control = product();
+        control.capability_menu_ids = vec!["system.tenants".into()];
+        let err = validate_menu_scope(&apps, &catalog, &control)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:?}").contains("not_capability"), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn product_options_expose_hosted_features_and_scope_groups() {
+        let catalog = menus().await;
+        let apps = apps();
+        let hosted = HostedFeatures::build(&descriptors(), &apps).unwrap();
+        let registry = ProductRegistry::load(
+            Arc::new(catalog),
+            Arc::new(apps),
+            Arc::new(crate::AppShellIndex::default()),
+            hosted,
+            vec![product()],
+        )
+        .await
+        .unwrap();
+        let menus = registry
+            .apps()
+            .entries()
+            .iter()
+            .map(|_| ())
+            .collect::<Vec<_>>();
+        assert_eq!(menus.len(), 2);
+        // Reuse the same catalog data the handler reads for options.
+        let stored = memory_menus().await;
+        let options = build_product_options(&registry, &stored);
+        let hosted = options["hosted_features"].as_array().unwrap();
+        let distribution = hosted
+            .iter()
+            .find(|item| item["id"] == "forge.module.distribution")
+            .expect("hosted feature");
+        assert_eq!(
+            distribution["host_apps"],
+            json!(["forge.app.mall", "forge.app.platform"])
+        );
+        assert_eq!(distribution["menus"][0]["id"], "biz.distribution");
+        let apps_json = options["apps"].as_array().unwrap();
+        let mall = apps_json
+            .iter()
+            .find(|item| item["app_key"] == "forge.app.mall")
+            .expect("mall app");
+        assert_eq!(mall["menus"][0]["id"], "biz.mall");
+        assert_eq!(options["base_menus"][0]["id"], "system.users");
+        assert!(options["capability_menus"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == "biz.distribution"));
+        let _ = PLATFORM_APP_KEY;
+    }
+
+    async fn memory_menus() -> Vec<MenuRecord> {
+        let catalog = menus().await;
+        catalog.list_menus().await.unwrap()
     }
 
     #[test]
-    fn from_rows_dedups_tenants_and_counts_system_and_business_roles() {
-        let rows = vec![
-            ("tenant-a".to_owned(), "commerce.suite".to_owned()),
-            // The same tenant granted twice still counts once.
-            ("tenant-a".to_owned(), "commerce.suite".to_owned()),
-            ("tenant-b".to_owned(), "commerce.suite".to_owned()),
-            ("tenant-a".to_owned(), "crm.starter".to_owned()),
-        ];
-        let roles = vec![
-            role(Some("commerce.suite"), true),
-            role(Some("commerce.suite"), false),
-            role(Some("commerce.suite"), false),
-            // A role outside any product contributes to no counter.
-            role(None, false),
-            role(Some("crm.starter"), true),
-        ];
-
-        let usage = ProductUsage::from_rows(&rows, &roles);
-
-        assert_eq!(usage.tenant_counts.get("commerce.suite"), Some(&2));
-        assert_eq!(usage.tenant_counts.get("crm.starter"), Some(&1));
-        assert_eq!(usage.tenant_counts.len(), 2);
-        assert_eq!(usage.role_counts.get("commerce.suite"), Some(&3));
-        assert_eq!(usage.role_counts.get("crm.starter"), Some(&1));
-        assert_eq!(usage.role_counts.len(), 2);
-    }
-}
-
-/// Save-time `menu_scope` validation: the ceiling expands to subtrees, so a
-/// button of a product page is itself a legal scope entry (it resolves to its
-/// page's application through the ancestor chain).
-#[cfg(test)]
-mod menu_scope_validation {
-    use super::*;
-    use crate::app_catalog::AppCatalog;
-    use crate::catalog::{MemoryCatalog, MenuRecord, MenuStore};
-    use crate::product_catalog::{Product, ProductMenuMode, ProductMenuScope};
-    use forge_admin_runtime::{ApplicationSurface, ShellIncludes};
-    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
-
-    fn apps() -> AppCatalog {
-        let descriptors = vec![
-            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
-            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
-        ];
-        let surface = |owner: &str| {
-            (
-                owner.to_string(),
-                ApplicationSurface {
-                    title: owner.into(),
-                    title_i18n: Default::default(),
-                    icon: None,
-                    sort: 1,
-                    home_path: "/x".into(),
-                    includes: ShellIncludes::default(),
-                },
-            )
-        };
-        AppCatalog::build(
-            &descriptors,
-            &[
-                surface("forge.module.system"),
-                surface("forge.module.mall"),
-            ],
-        )
-        .expect("apps")
-    }
-
-    fn menu(id: &str, menu_type: &str, parent: Option<&str>, owner: Option<&str>) -> MenuRecord {
-        MenuRecord {
-            id: id.into(),
-            parent_id: parent.map(str::to_string),
-            title: id.into(),
-            menu_type: menu_type.into(),
-            owner_id: owner.map(str::to_string),
-            enabled: true,
-            ..Default::default()
-        }
-    }
-
-    async fn catalog() -> MemoryCatalog {
-        let catalog = MemoryCatalog::new();
-        catalog
-            .save_menu(menu("system.users", "menu", None, Some("forge.module.system")))
-            .await
-            .unwrap();
-        // Owner-less button: its application comes from the ancestor page.
-        catalog
-            .save_menu(menu(
-                "button:system.user.create",
-                "button",
-                Some("system.users"),
-                None,
-            ))
-            .await
-            .unwrap();
-        catalog
-            .save_menu(menu("mall.orders", "menu", None, Some("forge.module.mall")))
-            .await
-            .unwrap();
-        catalog
-            .save_menu(menu(
-                "button:mall.order.refund",
-                "button",
-                Some("mall.orders"),
-                None,
-            ))
-            .await
-            .unwrap();
-        catalog
-    }
-
-    fn product(app_key: &str, menu_ids: &[&str]) -> Product {
-        Product {
-            id: "tenant.admin".into(),
-            title: "Tenant admin".into(),
-            apps: vec![app_key.into()],
-            menu_mode: ProductMenuMode::Explicit,
-            menu_scope: vec![ProductMenuScope {
-                app_key: app_key.into(),
-                menu_ids: menu_ids.iter().map(|id| (*id).to_string()).collect(),
-            }],
-            ..Default::default()
-        }
-    }
-
-    #[tokio::test]
-    async fn explicit_scope_accepts_a_button_configured_directly() {
-        let catalog = catalog().await;
-        validate_menu_scope(
-            &apps(),
-            &catalog,
-            &product("forge.app.platform", &["button:system.user.create"]),
-        )
-        .await
-        .expect("a button of an app page is a legal explicit scope entry");
-    }
-
-    #[tokio::test]
-    async fn explicit_scope_rejects_a_button_of_a_foreign_app() {
-        let catalog = catalog().await;
-        let err = validate_menu_scope(
-            &apps(),
-            &catalog,
-            &product("forge.app.platform", &["button:mall.order.refund"]),
-        )
-        .await
-        .unwrap_err();
-        assert!(
-            matches!(err, WebError::BadRequest(ref code) if code == "product_menu_scope_cross_app"),
-            "{err:?}"
-        );
-    }
-}
-
-/// Single-tenant invariant at the product surface: the reserved tenant holds the
-/// whole catalog, so a product write reconciles the assignment around the write
-/// (before the new product's roles on create, before the delete on delete).
-#[cfg(test)]
-mod single_tenant_routes {
-    use super::*;
-    use crate::catalog::{MemoryCatalog, TenantRecord, TenantStatus};
-    use crate::product_catalog::ProductRegistry;
-    use crate::tenant::TenantScope;
-    use crate::AppCatalog;
-    use forge_admin_runtime::{ApplicationSurface, MemoryAuditLog, ShellIncludes};
-    use forge_auth::{CurrentUser, MemoryUserDirectory};
-    use forge_kernel::core::{AttrMap, Identity, NoopSessionInvalidation, SINGLE_TENANT_ID};
-    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
-    use std::sync::Arc;
-
-    const CONSOLE: &str = "platform.console";
-    const COMMERCE: &str = "commerce.suite";
-
-    fn apps() -> AppCatalog {
-        let descriptors = vec![
-            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
-            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
-        ];
-        let surface = |owner: &str| {
-            (
-                owner.to_string(),
-                ApplicationSurface {
-                    title: owner.into(),
-                    title_i18n: Default::default(),
-                    icon: None,
-                    sort: 1,
-                    home_path: "/x".into(),
-                    includes: ShellIncludes::default(),
-                },
-            )
-        };
-        AppCatalog::build(
-            &descriptors,
-            &[
-                surface("forge.module.system"),
-                surface("forge.module.mall"),
-            ],
-        )
-        .expect("apps")
-    }
-
-    fn product(id: &str, app: &str) -> Product {
-        Product {
-            id: id.into(),
-            title: id.into(),
-            apps: vec![app.into()],
-            ..Default::default()
-        }
-    }
-
-    /// Platform console actor: product writes are a deployment-domain surface.
-    fn platform_admin() -> CurrentUser {
-        let attrs = AttrMap::new();
-        CurrentUser {
-            session_id: "s1".into(),
-            user: forge_auth::UserAccount {
-                id: "admin".into(),
-                username: "admin".into(),
-                password: String::new(),
-                status: forge_auth::UserStatus::Active,
-                permissions: vec!["*".into()],
-                perm_version: 1,
-                deleted: false,
-                attrs: attrs.clone(),
-                allowed_entries: vec![],
-                locale: "zh-CN".into(),
-                is_super_admin: true,
-            },
-            identity: Identity {
-                user_id: Some("admin".into()),
-                entry: None,
-                attrs,
-                perm_version: 1,
-            },
-            tenant: forge_auth::TenantBinding::Global,
-            product_id: None,
-        }
-    }
-
-    struct Fixture {
-        catalog: SharedCatalog,
-        apps: SharedAppCatalog,
-        products: SharedProductRegistry,
-        users: SharedUsers,
-        inv: SharedInvalidation,
-        shell: crate::SharedShellResolver,
-        audit: SharedAudit,
-        scope: SharedTenantScope,
-    }
-
-    async fn fixture(seed: Vec<Product>) -> Fixture {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
-        let apps: SharedAppCatalog = Arc::new(apps());
-        let products: SharedProductRegistry = Arc::new(
-            ProductRegistry::load(
-                catalog.clone(),
-                apps.clone(),
-                Arc::new(crate::AppShellIndex::default()),
-                crate::product_catalog::HostedFeatures::default(),
-                seed,
-            )
-            .await
-            .expect("product registry"),
-        );
-        let scope: SharedTenantScope = Arc::new(TenantScope::Single);
-        let shell: crate::SharedShellResolver = Arc::new(crate::ShellResolver::new(
-            Arc::new(crate::AppShellIndex::default()),
-            products.clone(),
-            catalog.clone(),
-            TenantScope::Single,
-            std::time::Duration::from_secs(60),
-        ));
-        Fixture {
-            catalog,
-            apps,
-            products,
-            users: Arc::new(MemoryUserDirectory::new()),
-            inv: Arc::new(NoopSessionInvalidation),
-            shell,
-            audit: MemoryAuditLog::shared(),
-            scope,
-        }
-    }
-
-    /// The boot shape: `default` holds `product_ids` and every product derived
-    /// its system roles.
-    async fn settled(fixture: &Fixture, product_ids: &[&str]) {
-        fixture
-            .catalog
-            .update_tenant_with_products(
-                TenantRecord {
-                    id: SINGLE_TENANT_ID.into(),
-                    name: "Default".into(),
-                    status: TenantStatus::Active,
-                    description: None,
-                    created_at: 1,
-                    updated_at: 1,
-                },
-                product_ids.iter().map(|id| (*id).to_string()).collect(),
-            )
-            .await
-            .unwrap();
-        let snapshot = fixture.products.snapshot();
-        for id in product_ids {
-            crate::role_product::sync_product_system_roles(
-                fixture.catalog.as_ref(),
-                fixture.users.as_ref(),
-                fixture.inv.as_ref(),
-                fixture.products.apps(),
-                fixture.products.hosted(),
-                snapshot.get(id).expect("product"),
-            )
-            .await
-            .unwrap();
-        }
-    }
-
-    async fn created(fixture: &Fixture, product: Product) -> Result<Json<Value>, WebError> {
-        create_product(
-            platform_admin(),
-            State(fixture.catalog.clone()),
-            State(fixture.apps.clone()),
-            State(fixture.products.clone()),
-            State(fixture.users.clone()),
-            State(fixture.inv.clone()),
-            State(fixture.scope.clone()),
-            State(fixture.shell.clone()),
-            State(fixture.audit.clone()),
-            Json(product),
-        )
-        .await
-    }
-
-    async fn deleted(fixture: &Fixture, id: &str) -> Result<Json<Value>, WebError> {
-        delete_product(
-            platform_admin(),
-            Path(id.to_string()),
-            State(fixture.catalog.clone()),
-            State(fixture.products.clone()),
-            State(fixture.users.clone()),
-            State(fixture.inv.clone()),
-            State(fixture.scope.clone()),
-            State(fixture.shell.clone()),
-            State(fixture.audit.clone()),
-        )
-        .await
-    }
-
-    #[tokio::test]
-    async fn single_mode_create_assigns_the_product_before_deriving_its_roles() {
-        let fixture = fixture(vec![product(CONSOLE, "forge.app.platform")]).await;
-        settled(&fixture, &[CONSOLE]).await;
-
-        let _ = created(&fixture, product(COMMERCE, "forge.app.mall"))
-            .await
-            .expect("create");
-
-        assert_eq!(
-            fixture
-                .catalog
-                .list_tenant_products(SINGLE_TENANT_ID.into())
-                .await
-                .unwrap(),
-            vec![COMMERCE.to_string(), CONSOLE.to_string()],
-            "the reserved tenant follows the catalog on create"
-        );
-        // The tenant role of the new product exists, so the assignment was
-        // reconciled *before* the derivation.
-        assert!(fixture
-            .catalog
-            .get_role(
-                SINGLE_TENANT_ID.into(),
-                crate::role_product::tenant_system_role_id(SINGLE_TENANT_ID, COMMERCE),
-            )
-            .await
-            .unwrap()
-            .is_some());
-        assert!(fixture
-            .catalog
-            .get_platform_role(crate::role_product::deployment_system_role_id(COMMERCE))
-            .await
-            .unwrap()
-            .is_some());
-    }
-
-    #[tokio::test]
-    async fn single_mode_delete_unassigns_before_deleting_the_product() {
-        let fixture = fixture(vec![
-            product(CONSOLE, "forge.app.platform"),
-            product(COMMERCE, "forge.app.mall"),
-        ])
-        .await;
-        settled(&fixture, &[CONSOLE, COMMERCE]).await;
-
-        let _ = deleted(&fixture, COMMERCE).await.expect("delete");
-
-        assert_eq!(
-            fixture
-                .catalog
-                .list_tenant_products(SINGLE_TENANT_ID.into())
-                .await
-                .unwrap(),
-            vec![CONSOLE.to_string()],
-            "the reserved tenant drops the deleted product"
-        );
-        assert!(fixture.products.snapshot().get(COMMERCE).is_none());
-        assert!(fixture
-            .catalog
-            .get_role(
-                SINGLE_TENANT_ID.into(),
-                crate::role_product::tenant_system_role_id(SINGLE_TENANT_ID, COMMERCE),
-            )
-            .await
-            .unwrap()
-            .is_none());
-        assert!(fixture
-            .catalog
-            .get_platform_role(crate::role_product::deployment_system_role_id(COMMERCE))
-            .await
-            .unwrap()
-            .is_none());
-    }
-
-    /// Multi mode keeps operator assignments: the delete is still refused while
-    /// a tenant holds the product.
-    #[tokio::test]
-    async fn multi_mode_delete_keeps_the_product_in_use_guard() {
-        let fixture = fixture(vec![product(COMMERCE, "forge.app.mall")]).await;
-        fixture
-            .catalog
-            .update_tenant_with_products(
-                TenantRecord {
-                    id: "t1".into(),
-                    name: "t1".into(),
-                    status: TenantStatus::Active,
-                    description: None,
-                    created_at: 1,
-                    updated_at: 1,
-                },
-                vec![COMMERCE.to_string()],
-            )
-            .await
-            .unwrap();
-        let multi = Fixture {
-            scope: Arc::new(TenantScope::Multi),
-            ..fixture
-        };
-
-        let err = deleted(&multi, COMMERCE).await.unwrap_err();
-
-        assert!(
-            matches!(err, WebError::Conflict(ref message) if message.contains("assigned to a tenant")),
-            "{err:?}"
-        );
-        assert!(multi.products.snapshot().get(COMMERCE).is_some());
-    }
-
-    /// The catalog a product delete leaves behind is the align input: an empty
-    /// remaining catalog still clears the assignment (no leftover grant).
-    #[tokio::test]
-    async fn single_mode_delete_of_the_last_product_empties_the_assignment() {
-        let fixture = fixture(vec![product(CONSOLE, "forge.app.platform")]).await;
-        settled(&fixture, &[CONSOLE]).await;
-
-        let _ = deleted(&fixture, CONSOLE).await.expect("delete");
-
-        assert!(fixture
-            .catalog
-            .list_tenant_products(SINGLE_TENANT_ID.into())
-            .await
-            .unwrap()
-            .is_empty());
-        assert!(fixture.catalog.list_all_roles().await.unwrap().is_empty());
+    fn legacy_product_fields_are_rejected() {
+        let parsed: Result<Product, _> = serde_json::from_value(json!({
+            "id": "commerce",
+            "title": "Commerce",
+            "apps": ["forge.app.mall"],
+            "menu_mode": "all"
+        }));
+        assert!(parsed.is_err(), "legacy menu_mode must be rejected");
+        let parsed: Result<Product, _> = serde_json::from_value(json!({
+            "id": "commerce",
+            "title": "Commerce",
+            "apps": ["forge.app.mall"],
+            "capability_packs": []
+        }));
+        assert!(parsed.is_err(), "legacy capability_packs must be rejected");
     }
 }

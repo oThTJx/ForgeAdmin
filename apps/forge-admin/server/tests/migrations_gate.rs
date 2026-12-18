@@ -171,10 +171,18 @@ async fn empty_database_baseline_parity_and_upgrade_gate() {
             let drop = format!("DROP DATABASE IF EXISTS \"{previous}\" WITH (FORCE)");
             let _ = sqlx::query(sqlx::AssertSqlSafe(drop)).execute(&admin).await;
         }
-        None => eprintln!(
-            "note: no previous host release (single host version N); \
-             skipping the N-1 previous-database half of the gate"
-        ),
+        None => {
+            assert!(
+                !database::upgrade_gate_required(),
+                "FORGE_REQUIRE_UPGRADE_GATE=1 but this binary carries a single \
+                 host version; publish a second host version before claiming \
+                 N-1 upgrade evidence"
+            );
+            eprintln!(
+                "note: no previous host release (single host version N); \
+                 skipping the N-1 previous-database half of the gate"
+            );
+        }
     }
 
     for database in [&fresh, &baseline] {

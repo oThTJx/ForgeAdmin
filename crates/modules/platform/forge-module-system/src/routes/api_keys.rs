@@ -21,13 +21,17 @@ pub(super) struct IssueIn {
     actor: Option<String>,
     /// Platform admins may scope the key to a tenant; omitted = deployment key.
     tenant_id: Option<String>,
+    /// Optional tenant-product instance the key is confined to.
+    #[serde(default)]
+    tenant_product_id: Option<String>,
+    /// Optional feature (application) the key is confined to.
+    #[serde(default)]
+    feature: Option<String>,
 }
 
 fn can_manage_others(user: &CurrentUser) -> bool {
-    permissions_grant(
-        user.user.permissions.iter().map(|s| s.as_str()),
-        "system.apikey.manage",
-    ) || permissions_grant(user.user.permissions.iter().map(|s| s.as_str()), "*")
+    forge_auth::has_permission(user, "system.apikey.manage")
+        || forge_auth::has_permission(user, "*")
 }
 
 fn tenant_scope_for(
@@ -93,7 +97,7 @@ pub(super) async fn issue_key(
         .map_err(WebError::from)?
         .ok_or(WebError::NotFound)?;
     let target_permissions = account.permissions.clone();
-    let issuer_permissions = user.user.permissions.clone();
+    let issuer_permissions = user.permission_codes().to_vec();
     let scopes = input.scopes;
     let inherit = input.inherit_permissions;
     // Shape checks first: a malformed body is a 400, never a coverage 403.
@@ -137,11 +141,13 @@ pub(super) async fn issue_key(
         }
     }
     let issued = keys
-        .issue(
+        .issue_scoped(
             &actor,
             scopes,
             input.expires_at,
             tenant_scope_for(&user, input.tenant_id.as_deref())?,
+            input.tenant_product_id.clone(),
+            input.feature.clone(),
         )
         .await
         .map_err(WebError::Internal)?;
@@ -159,6 +165,8 @@ pub(super) async fn issue_key(
             "id": issued.metadata.id,
             "actor": issued.metadata.actor,
             "scopes": issued.metadata.scopes,
+            "tenant_product_id": issued.metadata.tenant_product_id,
+            "feature": issued.metadata.feature,
             "expires_at": issued.metadata.expires_at,
             "inherit_permissions": inherit,
         }
@@ -219,6 +227,7 @@ mod tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
         product_id: None,
+            effective_permissions: None,
         }
     }
 
@@ -240,6 +249,8 @@ mod tests {
             inherit_permissions: inherit,
             actor: actor.map(str::to_string),
             tenant_id: None,
+            tenant_product_id: None,
+            feature: None,
         }
     }
 

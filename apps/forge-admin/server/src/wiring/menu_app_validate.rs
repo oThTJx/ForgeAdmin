@@ -36,8 +36,10 @@ fn allowed_host_app_keys(desc: &ModuleDescriptor) -> HashSet<String> {
         .collect()
 }
 
-/// ADR-030 R8: Hosted owner's resolved app_key must be a declared host.
-/// Top-level Hosted menus are allowed.
+/// ADR-030 R8 + surface rule: a Hosted menu is capability-owned (no single host
+/// app key) and must belong to a Hosted module with 1..N declared hosts. Control
+/// menus require the platform host; capability menus require any resolvable
+/// host.
 pub fn validate_hosted_menu_mounts<F>(seeds: &[MenuSeed], mut describe: F) -> Result<(), String>
 where
     F: FnMut(&str) -> Option<ModuleDescriptor>,
@@ -57,25 +59,44 @@ where
         if desc.module_kind != ModuleKind::Hosted {
             continue;
         }
+        if !hosted_allowed.contains_key(&seed.owner_id) {
+            let mut keys = HashSet::new();
+            for host in &desc.hosts {
+                let host_desc = describe(host.as_str()).ok_or_else(|| {
+                    format!(
+                        "hosted module `{}`: host `{host}` is not compiled (menu `{}`)",
+                        seed.owner_id, seed.id
+                    )
+                })?;
+                if !matches!(
+                    host_desc.module_kind,
+                    ModuleKind::App | ModuleKind::Platform
+                ) {
+                    return Err(format!(
+                        "hosted module `{}`: host `{host}` must be App/Platform (menu `{}`)",
+                        seed.owner_id, seed.id
+                    ));
+                }
+                if let Some(key) = app_key_for_owner(host.as_str(), &mut describe)? {
+                    keys.insert(key);
+                }
+            }
+            hosted_allowed.insert(seed.owner_id.clone(), keys);
+        }
         let allowed = hosted_allowed
-            .entry(seed.owner_id.clone())
-            .or_insert_with(|| allowed_host_app_keys(&desc));
+            .get(&seed.owner_id)
+            .expect("inserted above");
         if allowed.is_empty() {
             return Err(format!(
                 "hosted module `{}` declares no resolvable host app_key (menu `{}`)",
                 seed.owner_id, seed.id
             ));
         }
-        let resolved = app_key_for_owner(&seed.owner_id, &mut describe)?;
-        let Some(app_key) = resolved else {
+        if seed.surface == Some(forge_admin_runtime::MenuSurface::Control)
+            && !allowed.contains(PLATFORM_APP_KEY)
+        {
             return Err(format!(
-                "hosted menu `{}` (owner `{}`) resolves to no application",
-                seed.id, seed.owner_id
-            ));
-        };
-        if !allowed.contains(&app_key) {
-            return Err(format!(
-                "hosted menu `{}` (owner `{}`) resolves to `{app_key}`; allowed host app keys: {:?}",
+                "hosted control menu `{}` (owner `{}`) requires the platform host; allowed host app keys: {:?}",
                 seed.id, seed.owner_id, allowed
             ));
         }
@@ -87,10 +108,28 @@ fn seed_app_key<F>(seed: &MenuSeed, describe: &mut F) -> Result<Option<String>, 
 where
     F: FnMut(&str) -> Option<ModuleDescriptor>,
 {
+    if let Some(desc) = describe(&seed.owner_id) {
+        if desc.module_kind == ModuleKind::Hosted {
+            return Ok(None);
+        }
+    }
     app_key_for_owner(&seed.owner_id, describe)
 }
 
+fn hosted_allows_app<F>(owner_id: &str, app_key: &str, describe: &mut F) -> bool
+where
+    F: FnMut(&str) -> Option<ModuleDescriptor>,
+{
+    match describe(owner_id) {
+        Some(desc) if desc.module_kind == ModuleKind::Hosted => {
+            allowed_host_app_keys(&desc).contains(app_key)
+        }
+        _ => false,
+    }
+}
+
 /// Every child seed must resolve to the same application as its parent.
+/// A Hosted menu (no single app key) may mount under one of its host apps.
 pub fn validate_menu_app_domains<F>(seeds: &[MenuSeed], mut describe: F) -> Result<(), String>
 where
     F: FnMut(&str) -> Option<ModuleDescriptor>,
@@ -106,21 +145,32 @@ where
                 seed.id
             ));
         };
-        let child_key = seed_app_key(seed, &mut describe)?.ok_or_else(|| {
-            format!(
-                "menu `{}` owner `{}` resolves to no application",
-                seed.id, seed.owner_id
-            )
-        })?;
-        let parent_key = seed_app_key(parent, &mut describe)?.ok_or_else(|| {
-            format!(
-                "menu `{}` parent `{}` owner `{}` resolves to no application",
-                seed.id, parent.id, parent.owner_id
-            )
-        })?;
-        if child_key != parent_key {
+        let child_key = seed_app_key(seed, &mut describe)?;
+        let parent_key = seed_app_key(parent, &mut describe)?;
+        let agrees = match (child_key.as_deref(), parent_key.as_deref()) {
+            (Some(child), Some(parent)) => child == parent,
+            (None, Some(parent_app)) => hosted_allows_app(&seed.owner_id, parent_app, &mut describe),
+            (Some(child_app), None) => hosted_allows_app(&parent.owner_id, child_app, &mut describe),
+            (None, None) => {
+                seed.owner_id == parent.owner_id
+                    || match (describe(&seed.owner_id), describe(&parent.owner_id)) {
+                        (Some(child), Some(parent))
+                            if child.module_kind == ModuleKind::Hosted
+                                && parent.module_kind == ModuleKind::Hosted =>
+                        {
+                            let child_hosts = allowed_host_app_keys(&child);
+                            let parent_hosts = allowed_host_app_keys(&parent);
+                            child_hosts.iter().any(|app| parent_hosts.contains(app))
+                        }
+                        _ => false,
+                    }
+            }
+        };
+        if !agrees {
+            let child_label = child_key.as_deref().unwrap_or("hosted");
+            let parent_label = parent_key.as_deref().unwrap_or("hosted");
             return Err(format!(
-                "menu `{}` app `{child_key}` disagrees with parent `{}` app `{parent_key}`",
+                "menu `{}` app `{child_label}` disagrees with parent `{}` app `{parent_label}`",
                 seed.id, parent.id
             ));
         }

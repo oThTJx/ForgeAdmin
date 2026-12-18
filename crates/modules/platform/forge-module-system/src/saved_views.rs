@@ -5,9 +5,25 @@ pub use forge_admin_runtime::{
     SavedViewVisibility, SAVED_VIEW_SHARE_PERMISSION,
 };
 
+use forge_kernel::core::{TenantContext, SINGLE_TENANT_ID};
 use std::sync::Arc;
 
 pub type SharedSavedViews = Arc<dyn SavedViewStore>;
+
+/// Tenant column for saved-view rows under the current request context.
+///
+/// Platform `Global` sessions have no session tenant, but `forge_saved_views`
+/// still requires a non-empty `tenant_id`. Map Global onto the reserved
+/// `default` tenant so single-mode (and platform-console list views) keep
+/// working after ADR-031 platform binding.
+#[allow(dead_code)]
+pub(crate) fn saved_view_tenant_id() -> Result<String, String> {
+    match forge_kernel::core::current_tenant() {
+        Some(TenantContext::Tenant(id)) => Ok(id.as_str().to_string()),
+        Some(TenantContext::Global) => Ok(SINGLE_TENANT_ID.to_string()),
+        None => Err("tenant_required".into()),
+    }
+}
 
 #[cfg(feature = "postgres")]
 pub use pg::{PgSavedViewStore, SCHEMA_SQL as PG_SAVED_VIEWS_SCHEMA_SQL};
@@ -53,9 +69,8 @@ CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
     );
 
     fn tenant_scope() -> Result<String, forge_admin_runtime::AdminError> {
-        forge_kernel::core::current_tenant_id()
-            .map(|tenant| tenant.as_str().to_string())
-            .ok_or_else(|| forge_admin_runtime::AdminError::Message("tenant_required".to_string()))
+        super::saved_view_tenant_id()
+            .map_err(forge_admin_runtime::AdminError::Message)
     }
 
     fn map_sqlx(e: sqlx::Error) -> forge_admin_runtime::AdminError {
@@ -236,5 +251,36 @@ CREATE INDEX IF NOT EXISTS forge_saved_views_resource_idx
                 Ok(result.rows_affected())
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tenant_resolve_tests {
+    use super::saved_view_tenant_id;
+    use forge_kernel::core::{with_tenant, TenantContext, TenantId, SINGLE_TENANT_ID};
+
+    #[tokio::test]
+    async fn global_platform_session_uses_reserved_default() {
+        let tenant = with_tenant(TenantContext::Global, async {
+            saved_view_tenant_id().expect("global maps to default")
+        })
+        .await;
+        assert_eq!(tenant, SINGLE_TENANT_ID);
+    }
+
+    #[tokio::test]
+    async fn bound_tenant_session_keeps_its_id() {
+        let id = TenantId::new("acme").expect("valid");
+        let tenant = with_tenant(TenantContext::Tenant(id), async {
+            saved_view_tenant_id().expect("tenant binding")
+        })
+        .await;
+        assert_eq!(tenant, "acme");
+    }
+
+    #[tokio::test]
+    async fn missing_context_fails_closed() {
+        let err = saved_view_tenant_id().expect_err("no task-local context");
+        assert_eq!(err, "tenant_required");
     }
 }

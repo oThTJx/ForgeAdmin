@@ -19,7 +19,8 @@ impl ReviewStore for MemoryCommerceStore {
         if images.len() > 9 {
             return Err(CommerceError::Invalid("too many review images".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let (product_id, order_id) = state
             .orders
             .values()
@@ -74,7 +75,8 @@ impl ReviewStore for MemoryCommerceStore {
         limit: i64,
         offset: i64,
     ) -> CommerceResult<Vec<Review>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<Review> = state
             .reviews
             .values()
@@ -109,7 +111,8 @@ impl ReviewStore for MemoryCommerceStore {
         if !matches!(status, "approved" | "rejected") {
             return Err(CommerceError::Invalid("invalid review status".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let review = state
             .reviews
             .get_mut(review_id)

@@ -94,6 +94,7 @@ fn tenant_pool_options(
     connect: &PgConnectOptions,
     tenant_id: String,
     platform: bool,
+    tenant_product_id: String,
 ) -> PgPoolOptions {
     let mut opts = PgPoolOptions::new()
         .max_connections(cfg.max_connections)
@@ -109,13 +110,16 @@ fn tenant_pool_options(
     opts.after_connect(move |conn, _meta| {
         let tenant_id = tenant_id.clone();
         let platform = if platform { "on" } else { "off" };
+        let tenant_product_id = tenant_product_id.clone();
         Box::pin(async move {
             sqlx::query(
                 "SELECT set_config('app.tenant_id', $1, false),
-                        set_config('app.platform', $2, false)",
+                        set_config('app.platform', $2, false),
+                        set_config('app.tenant_product_id', $3, false)",
             )
             .bind(tenant_id)
             .bind(platform)
+            .bind(tenant_product_id)
             .execute(&mut *conn)
             .await?;
             Ok(())
@@ -137,6 +141,7 @@ impl PgDatabase {
             &connect,
             kernel_core::SINGLE_TENANT_ID.to_string(),
             false,
+            String::new(),
         )
         .connect_lazy_with(connect.clone());
         Ok(Self {
@@ -162,15 +167,40 @@ impl PgDatabase {
         let Some(connect) = self.connect.as_ref() else {
             return &self.default_pool;
         };
-        let (key, tenant_id, platform) = match kernel_core::current_tenant() {
-            Some(kernel_core::TenantContext::Tenant(id)) => {
-                (format!("tenant:{}", id.as_str()), id.as_str().to_string(), false)
-            }
-            Some(kernel_core::TenantContext::Global) => {
-                (PLATFORM_POOL_KEY.to_string(), String::new(), true)
-            }
-            None => (NO_TENANT_POOL_KEY.to_string(), "__no_tenant__".into(), false),
-        };
+        let (key, tenant_id, platform, tenant_product_id) =
+            if let Some(scope) = kernel_core::current_tenant_product() {
+                (
+                    format!(
+                        "tenant:{}:product:{}",
+                        scope.tenant_id.as_str(),
+                        scope.tenant_product_id
+                    ),
+                    scope.tenant_id.as_str().to_string(),
+                    false,
+                    scope.tenant_product_id,
+                )
+            } else {
+                match kernel_core::current_tenant() {
+                    Some(kernel_core::TenantContext::Tenant(id)) => (
+                        format!("tenant:{}", id.as_str()),
+                        id.as_str().to_string(),
+                        false,
+                        String::new(),
+                    ),
+                    Some(kernel_core::TenantContext::Global) => (
+                        PLATFORM_POOL_KEY.to_string(),
+                        String::new(),
+                        true,
+                        String::new(),
+                    ),
+                    None => (
+                        NO_TENANT_POOL_KEY.to_string(),
+                        "__no_tenant__".into(),
+                        false,
+                        String::new(),
+                    ),
+                }
+            };
         if let Some(pool) = self
             .tenant_pools
             .lock()
@@ -180,7 +210,7 @@ impl PgDatabase {
         {
             return pool;
         }
-        let pool = tenant_pool_options(&self.cfg, connect, tenant_id, platform)
+        let pool = tenant_pool_options(&self.cfg, connect, tenant_id, platform, tenant_product_id)
             .connect_lazy_with(connect.clone());
         let leaked: &'static PgPool = Box::leak(Box::new(pool));
         self.tenant_pools

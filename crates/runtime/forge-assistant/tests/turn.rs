@@ -58,6 +58,7 @@ fn input(authority: AssistantAuthority, conv: &str, msg: &str) -> forge_assistan
         authority,
         conversation_id: conv.into(),
         message: msg.into(),
+        tenant_product_id: None,
         page_context: None,
         system_prompt: "test-system".into(),
         client_turn_id: None,
@@ -206,6 +207,7 @@ async fn read_only_multi_call_completes_and_finishes_thread() {
             authority,
             conversation_id: "conv-1".into(),
             message: "hello".into(),
+            tenant_product_id: None,
             page_context: Some(AssistantPageContext {
                 route: "/admin/orders".into(),
                 resource_id: Some("orders".into()),
@@ -1059,6 +1061,7 @@ async fn run_page_context_user_role_case() {
             authority,
             conversation_id: "conv-ctx".into(),
             message: "hi".into(),
+            tenant_product_id: None,
             page_context: Some(AssistantPageContext {
                 route: "/admin/orders".into(),
                 resource_id: None,
@@ -1326,6 +1329,7 @@ async fn turn_model_request_carries_profile_instructions() {
         authority,
         conversation_id: "conv-sys".into(),
         message: "hi".into(),
+        tenant_product_id: None,
         page_context: None,
         system_prompt: "PROFILE_INSTRUCTIONS".into(),
         client_turn_id: None,

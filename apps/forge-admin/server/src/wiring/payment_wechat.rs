@@ -1,6 +1,7 @@
 //! WeChat Pay provider factory (feature `payment-wechat`).
 
 use crate::wiring::payment_support as support;
+use forge_module_integrations::ConnectionScope;
 use forge_module_integrations_api::ProviderKey;
 use forge_module_payment_api::{
     NotificationContext, PaymentAdapter, PaymentError, PaymentFuture, PaymentNotificationVerifier,
@@ -33,6 +34,8 @@ impl PaymentProviderFactory for HostWechatPaymentFactory {
         scenes: &'a [PaymentScene],
     ) -> PaymentFuture<'a, PaymentProviderRuntime> {
         Box::pin(async move {
+            let scope = ConnectionScope::for_current_context(context.tenant_id.as_str())
+                .map_err(PaymentError::PaymentConfigInvalid)?;
             for scene in scenes {
                 if !matches!(
                     scene,
@@ -51,14 +54,14 @@ impl PaymentProviderFactory for HostWechatPaymentFactory {
                 )
             })?;
             let private_key =
-                support::secret(&self.vault, &context.merchant.connection_id, "private_key")
+                support::secret(&self.vault, &scope, &context.merchant.connection_id, "private_key")
                     .await?
                     .into_bytes();
             let cert_serial =
-                support::secret(&self.vault, &context.merchant.connection_id, "cert_serial")
+                support::secret(&self.vault, &scope, &context.merchant.connection_id, "cert_serial")
                     .await?;
             let api_v3_key =
-                support::secret(&self.vault, &context.merchant.connection_id, "api_v3_key").await?;
+                support::secret(&self.vault, &scope, &context.merchant.connection_id, "api_v3_key").await?;
             let mut platform_certificates = Vec::new();
             let mut platform_public_keys = Vec::new();
             for key in &context.trust_keys {
@@ -69,7 +72,7 @@ impl PaymentProviderFactory for HostWechatPaymentFactory {
                     continue;
                 }
                 let (connection_id, field) = support::secret_ref(&key.secret_ref)?;
-                let raw = support::secret(&self.vault, connection_id, field).await?;
+                let raw = support::secret(&self.vault, &scope, connection_id, field).await?;
                 let material = decode_trust_material(raw);
                 if field.contains("certificate") || field.contains("cert") {
                     platform_certificates.push(material);
