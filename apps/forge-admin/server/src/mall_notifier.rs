@@ -46,6 +46,7 @@ impl MallNotifier for HostMallNotifier {
             recipient: Recipient {
                 kind: RecipientKind::Member,
                 id: member_id.to_string(),
+                data_scope: forge_module_messaging_api::InboxDataScope::Tenant,
                 tenant_id: tenant_id.to_string(),
             },
             title: title.to_string(),

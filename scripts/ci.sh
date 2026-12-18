@@ -79,9 +79,14 @@ fi
 
 echo "== migrations =="
 node scripts/check-migrations.mjs
+node scripts/check-baseline-frozen.mjs
 if [ -n "${FORGE_DATABASE_URL:-}" ]; then
   # Fresh database chain, baseline parity and N-1 upgrade, including RLS.
   cargo test -p forge-admin-server --test migrations_gate -- --nocapture
+  # Product-scoped RLS against a non-superuser role (TenantProduct isolation).
+  cargo test -p forge-admin-server --test rls_product_scope_pg -- --nocapture
+  # Integration-catalog consumer must not leak sibling product instances.
+  cargo test -p forge-admin-server --test integration_catalog_product_scope -- --nocapture
 else
   echo "skip: FORGE_DATABASE_URL is not set (PG migration gates)"
 fi

@@ -4,7 +4,8 @@ use forge_admin_server::wiring::integrations_runtime::{
     IntegrationsRuntime, StorageRuntimeDefaults,
 };
 use forge_module_integrations::{
-    empty_platform_secrets, ConnectionStore, IntegrationApply, MemoryConnectionStore,
+    empty_platform_secrets, ConnectionScope, ConnectionStore, IntegrationApply,
+    MemoryConnectionStore,
 };
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_storage::{LocalObjectStore, ObjectStoreRegistry};
@@ -29,6 +30,7 @@ async fn storage_apply_failure_keeps_previous_registry_active() {
     let store = Arc::new(MemoryConnectionStore::with_pepper(b"test-pepper").unwrap());
     store
         .upsert(
+            &ConnectionScope::Deployment,
             "s3",
             "storage",
             true,
@@ -74,6 +76,7 @@ async fn storage_probe_failure_keeps_previous_registry_active() {
     let store = Arc::new(MemoryConnectionStore::with_pepper(b"test-pepper").unwrap());
     store
         .upsert(
+            &ConnectionScope::Deployment,
             "s3",
             "storage",
             true,
@@ -123,7 +126,14 @@ async fn disabling_last_storage_provider_is_rejected_and_keeps_local_active() {
     ));
     let store = Arc::new(MemoryConnectionStore::with_pepper(b"test-pepper").unwrap());
     store
-        .upsert("local", "storage", false, json!({}), BTreeMap::new())
+        .upsert(
+            &ConnectionScope::Deployment,
+            "local",
+            "storage",
+            false,
+            json!({}),
+            BTreeMap::new(),
+        )
         .await
         .unwrap();
     let runtime = IntegrationsRuntime::with_secrets(

@@ -1,10 +1,21 @@
 //! System Module: auth + org + menus + dicts + sessions + audit.
 
 pub mod app_catalog;
+pub use forge_admin_runtime::approvals;
+pub mod permission_catalog;
+pub mod entitlement;
+pub mod tenant_lifecycle;
+pub mod scim;
+pub mod oidc;
+pub mod saml;
+pub use scim::{MemoryScimStore, ScimStore};
+pub mod read_model;
+pub mod data_authz;
+pub use forge_admin_runtime::usage;
+pub mod impersonation;
 pub mod app_shell_index;
 pub mod entitlement_sync;
 pub mod shell_resolver;
-pub mod entitlement;
 pub mod menu_projection;
 pub mod product_catalog;
 mod authz_guard;
@@ -20,7 +31,11 @@ pub mod menu_validate;
 mod notifications;
 mod paging;
 pub mod role_model;
-pub mod role_product;
+pub mod tenant_rbac;
+pub mod effective_auth;
+pub mod owner;
+pub mod deployment_role_templates;
+pub mod platform_invite;
 pub mod routes;
 mod saved_views;
 mod sys_monitor;
@@ -34,9 +49,23 @@ pub use authz_guard::{
 };
 pub use config_validate::{validate_dict_item, validate_dict_type};
 pub use tenant::{is_super_admin, is_super_admin_actor, SharedTenantScope, TenantScope};
+pub use deployment_role_templates::{
+    all_template_menu_ids, assert_templates_within_control_ceiling, is_deployment_role_template,
+    role_record_for_template, DeploymentRoleTemplate, DEPLOY_CHANNEL_OPS_ID,
+    DEPLOYMENT_ROLE_TEMPLATES, DEPLOY_READONLY_AUDIT_ID, DEPLOY_READONLY_SUPPORT_ID,
+    DEPLOY_TENANT_PROVISIONER_ID,
+};
+pub use platform_invite::{
+    ActivationBackend, InviteOutboxEvent, MemoryActivationBackend, PlatformInviteLedger,
+    SharedPlatformInviteLedger,
+};
+pub use owner::{ensure_owner_role, is_owner_role_id, owner_role_id};
 
 #[cfg(feature = "postgres")]
 mod pg_catalog;
+
+#[cfg(feature = "postgres")]
+pub use pg_catalog::pg_activation::PgActivationBackend;
 
 #[cfg(feature = "postgres")]
 mod idempotency_pg;
@@ -66,8 +95,8 @@ pub use saved_views::{
 pub use saved_views::{PgSavedViewStore, PG_SAVED_VIEWS_SCHEMA_SQL};
 
 pub use app_catalog::{
-    app_key_for_module, app_key_for_owner, resolve_menu_app_key, AppCatalog, AppEntry,
-    SharedAppCatalog, APP_KEY_PREFIX, PLATFORM_APP_KEY,
+    app_key_for_module, app_key_for_owner, app_keys_for_owner, resolve_menu_app_key, AppCatalog,
+    AppEntry, SharedAppCatalog, APP_KEY_PREFIX, PLATFORM_APP_KEY,
 };
 pub use app_shell_index::{AppShellIndex, AppShellView, ShellPackProjection};
 pub use entitlement_sync::EntitlementSync;
@@ -75,21 +104,22 @@ pub use shell_resolver::{SharedShellResolver, ShellResolver};
 pub use entitlement::entitled_app_keys;
 pub use menu_projection::{drop_empty_synthetic_dirs, project_shell_menus};
 pub use product_catalog::{
-    HostedFeatures, Product, ProductCatalog, ProductInclude, ProductMenuMode, ProductMenuScope,
-    ProductRegistry,
+    HostedFeatures, Product, ProductCatalog, ProductInclude, ProductRegistry,
     SharedProductRegistry, PRODUCT_CATALOG_CHANNEL,
 };
 pub use catalog::ProductStore;
 pub use catalog::{
     active_membership, active_membership_at,
-    ensure_platform_assignment_allowed,
+    ensure_platform_assignment_allowed, ensure_tenant_assignment_allowed,
     validate_membership_domain, validate_role_domain,
     CatalogFuture, CatalogResult, CatalogStore, ConfigStore, DashboardStore,
     DeptRecord, DeptStore, DictItemRecord, DictTypeRecord, DictionaryStore, LoginLogRecord,
     LoginLogStore, MembershipStatus, MembershipStore, MemoryCatalog, MemoryMembershipStore,
     MenuRecord, MenuSeedSyncReport, MenuStore, MenuWrite, ProvisionedTenant, RoleRecord, RoleScope,
-    RoleStore, TenantRecord, TenantStatus, TenantStore,
+    RoleStore, TenantProductInstance, TenantProductStatus, TenantRecord, TenantStatus, TenantStore,
+    tenant_product_instance_id,
     UserTenantMembership, PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
+    TENANT_MEMBERSHIP_REQUIRES_TENANT_USER,
 };
 pub use menu_tree::{authorized_menu_tree, build_menu_tree, MenuTreeNode};
 pub use menu_validate::{
@@ -131,8 +161,17 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub use forge_admin_runtime::i18n_map;
+pub use forge_admin_runtime::MenuSurface;
 
 pub const MODULE_ID: &str = "forge.module.system";
+
+/// Whether this binary compiled the control / platform-console shell.
+///
+/// Strip SKUs omit `platform-console`: deployment principals must not land on
+/// `scope=control`, and console routes/seeds stay absent (design §4.3).
+pub const fn control_shell_available() -> bool {
+    cfg!(feature = "platform-console")
+}
 
 /// Permission codes contributed by this module.
 ///
@@ -177,6 +216,7 @@ pub fn system_permission_codes() -> Vec<&'static str> {
         "system.menu.delete",
         "system.product.access",
         "system.product.update",
+        "platform.users.invite",
     ]);
     codes
 }
@@ -197,6 +237,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
     let mut menus = vec![
         MenuSeed {
             id: "dashboard".into(),
+            surface: Some(MenuSurface::Control),
             parent_id: None,
             title: "工作台".into(),
             title_i18n: i18n_map("工作台", "Dashboard"),
@@ -212,6 +253,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "system".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: None,
             title: "身份与权限".into(),
             title_i18n: i18n_map("身份与权限", "Identity & access"),
@@ -226,6 +268,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "system.users".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: Some("system".into()),
             title: "用户管理".into(),
             title_i18n: i18n_map("用户管理", "Users"),
@@ -240,6 +283,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "system.roles".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: Some("system".into()),
             title: "角色管理".into(),
             title_i18n: i18n_map("角色管理", "Roles"),
@@ -254,6 +298,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "system.depts".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: Some("system".into()),
             title: "部门管理".into(),
             title_i18n: i18n_map("部门管理", "Departments"),
@@ -268,6 +313,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "system.dicts".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: Some("system".into()),
             title: "字典管理".into(),
             title_i18n: i18n_map("字典管理", "Dictionaries"),
@@ -282,6 +328,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "monitor".into(),
+            surface: Some(MenuSurface::Control),
             parent_id: None,
             title: "监控".into(),
             title_i18n: i18n_map("监控", "Monitoring"),
@@ -297,6 +344,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         // Parent for task / storage / messaging leaves (MineAdmin-style 运维分组).
         MenuSeed {
             id: "ops".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: None,
             title: "平台运维".into(),
             title_i18n: i18n_map("平台运维", "Platform operations"),
@@ -311,6 +359,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "monitor.sessions".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: Some("monitor".into()),
             title: "在线会话".into(),
             title_i18n: i18n_map("在线会话", "Sessions"),
@@ -325,6 +374,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "monitor.login_logs".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: Some("monitor".into()),
             title: "登录日志".into(),
             title_i18n: i18n_map("登录日志", "Login logs"),
@@ -339,6 +389,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "monitor.audit".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: Some("monitor".into()),
             title: "操作审计".into(),
             title_i18n: i18n_map("操作审计", "Audit"),
@@ -353,6 +404,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "monitor.server".into(),
+            surface: Some(MenuSurface::Control),
             parent_id: Some("monitor".into()),
             title: "服务器监控".into(),
             title_i18n: i18n_map("服务器监控", "Server"),
@@ -367,6 +419,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         },
         MenuSeed {
             id: "profile".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: None,
             title: "个人中心".into(),
             title_i18n: i18n_map("个人中心", "Profile"),
@@ -384,6 +437,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         // sharing) that have no page of their own.
         MenuSeed {
             id: "capabilities".into(),
+            surface: Some(MenuSurface::Control),
             parent_id: None,
             title: "全局能力".into(),
             title_i18n: i18n_map("全局能力", "Global capabilities"),
@@ -403,6 +457,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
         menus.extend([
             MenuSeed {
                 id: "system.tenants".into(),
+                surface: Some(MenuSurface::Control),
                 parent_id: Some("system".into()),
                 title: "租户管理".into(),
                 title_i18n: i18n_map("租户管理", "Tenants"),
@@ -417,6 +472,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             },
             MenuSeed {
                 id: "system.menus".into(),
+                surface: Some(MenuSurface::Control),
                 parent_id: Some("system".into()),
                 title: "菜单管理".into(),
                 title_i18n: i18n_map("菜单管理", "Menus"),
@@ -431,6 +487,7 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
             },
             MenuSeed {
                 id: "system.products".into(),
+                surface: Some(MenuSurface::Control),
                 parent_id: Some("system".into()),
                 title: "产品目录".into(),
                 title_i18n: i18n_map("产品目录", "Products"),
@@ -450,9 +507,11 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
                 "Edit products",
                 1,
                 MODULE_ID,
+                MenuSurface::Control,
             ),
             MenuSeed {
                 id: "system.apps".into(),
+                surface: Some(MenuSurface::Control),
                 parent_id: None,
                 title: "应用管理".into(),
                 title_i18n: i18n_map("应用管理", "Applications"),
@@ -473,13 +532,14 @@ fn default_menu_seeds() -> Vec<MenuSeed> {
 
 /// Published action codes without a page of their own, as
 /// `(parent node, permission, title zh, title en, sort)`.
-const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
+const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32, MenuSurface)] = &[
     (
         "system.users",
         "system.user.create",
         "新增用户",
         "Create user",
         1,
+        MenuSurface::Base,
     ),
     (
         "system.users",
@@ -487,6 +547,7 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "编辑用户",
         "Update user",
         2,
+        MenuSurface::Base,
     ),
     (
         "system.users",
@@ -494,6 +555,7 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "删除用户",
         "Delete user",
         3,
+        MenuSurface::Base,
     ),
     (
         "system.roles",
@@ -501,6 +563,7 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "保存角色",
         "Save role",
         1,
+        MenuSurface::Base,
     ),
     (
         "system.roles",
@@ -508,6 +571,7 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "删除角色",
         "Delete role",
         2,
+        MenuSurface::Base,
     ),
     (
         "system.depts",
@@ -515,6 +579,7 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "保存部门",
         "Save department",
         1,
+        MenuSurface::Base,
     ),
     (
         "system.depts",
@@ -522,6 +587,7 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "删除部门",
         "Delete department",
         2,
+        MenuSurface::Base,
     ),
     (
         "system.dicts",
@@ -529,6 +595,7 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "保存字典",
         "Save dictionary",
         1,
+        MenuSurface::Base,
     ),
     (
         "system.dicts",
@@ -536,6 +603,7 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "删除字典",
         "Delete dictionary",
         2,
+        MenuSurface::Base,
     ),
     (
         "monitor.sessions",
@@ -543,6 +611,7 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "强制下线",
         "Kick session",
         1,
+        MenuSurface::Control,
     ),
     (
         "capabilities",
@@ -550,6 +619,7 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "管理 API 密钥",
         "Manage API keys",
         1,
+        MenuSurface::Control,
     ),
     (
         "capabilities",
@@ -557,19 +627,30 @@ const SYSTEM_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "共享列表视图",
         "Share saved views",
         2,
+        MenuSurface::Control,
     ),
 ];
 
 /// Platform-console button seeds (tenant / menu management), same tuple shape
 /// as [`SYSTEM_BUTTONS`]; compiled only with `platform-console`.
 #[cfg(feature = "platform-console")]
-const PLATFORM_CONSOLE_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
+const PLATFORM_CONSOLE_BUTTONS: &[(&str, &str, &str, &str, i32, MenuSurface)] = &[
+    (
+        // Control-only button under a base page (design §3 / Task 26).
+        "system.users",
+        "platform.users.invite",
+        "邀请平台用户",
+        "Invite platform user",
+        10,
+        MenuSurface::Control,
+    ),
     (
         "system.tenants",
         "system.tenant.create",
         "新增租户",
         "Create tenant",
         1,
+        MenuSurface::Control,
     ),
     (
         "system.tenants",
@@ -577,6 +658,7 @@ const PLATFORM_CONSOLE_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "编辑租户",
         "Update tenant",
         2,
+        MenuSurface::Control,
     ),
     (
         "system.tenants",
@@ -584,6 +666,7 @@ const PLATFORM_CONSOLE_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "删除租户",
         "Delete tenant",
         3,
+        MenuSurface::Control,
     ),
     (
         "system.menus",
@@ -591,6 +674,7 @@ const PLATFORM_CONSOLE_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "保存菜单",
         "Save menu",
         1,
+        MenuSurface::Control,
     ),
     (
         "system.menus",
@@ -598,13 +682,15 @@ const PLATFORM_CONSOLE_BUTTONS: &[(&str, &str, &str, &str, i32)] = &[
         "删除菜单",
         "Delete menu",
         2,
+        MenuSurface::Control,
     ),
 ];
 
 fn system_button_seeds() -> Vec<MenuSeed> {
-    let seed = |&(parent, code, zh, en, sort): &(&str, &str, &str, &str, i32)| {
-        button_seed(parent, code, zh, en, sort, MODULE_ID)
-    };
+    let seed =
+        |&(parent, code, zh, en, sort, surface): &(&str, &str, &str, &str, i32, MenuSurface)| {
+            button_seed(parent, code, zh, en, sort, MODULE_ID, surface)
+        };
     #[cfg_attr(not(feature = "platform-console"), allow(unused_mut))]
     let mut seeds: Vec<MenuSeed> = SYSTEM_BUTTONS.iter().map(seed).collect();
     #[cfg(feature = "platform-console")]
@@ -640,8 +726,35 @@ pub fn menu_seed_to_record(seed: &MenuSeed) -> MenuRecord {
         description: seed.description.clone(),
         sort: seed.sort,
         owner_id: Some(seed.owner_id.clone()),
+        surface: seed.surface.unwrap_or(crate::MenuSurface::Control),
         admin_edited: false,
     }
+}
+
+/// Effective surface of one seed: explicit surface wins; otherwise inherit the
+/// parent (buttons); unknown parents fail closed to `Control`.
+fn resolve_seed_surface(
+    seed: &MenuSeed,
+    by_id: &std::collections::HashMap<&str, &MenuSeed>,
+) -> crate::MenuSurface {
+    if let Some(surface) = seed.surface {
+        return surface;
+    }
+    let mut cursor = seed.parent_id.as_deref();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(parent_id) = cursor {
+        if !seen.insert(parent_id) {
+            break;
+        }
+        let Some(parent) = by_id.get(parent_id) else {
+            break;
+        };
+        if let Some(surface) = parent.surface {
+            return surface;
+        }
+        cursor = parent.parent_id.as_deref();
+    }
+    crate::MenuSurface::Control
 }
 
 /// Sync active menu seeds and prune stale owner rows (single catalog transaction).
@@ -664,7 +777,16 @@ pub async fn apply_menu_seeds(
             }
         }
     }
-    let records: Vec<MenuRecord> = seeds.iter().map(menu_seed_to_record).collect();
+    let by_id: std::collections::HashMap<&str, &MenuSeed> =
+        seeds.iter().map(|seed| (seed.id.as_str(), seed)).collect();
+    let records: Vec<MenuRecord> = seeds
+        .iter()
+        .map(|seed| {
+            let mut record = menu_seed_to_record(seed);
+            record.surface = resolve_seed_surface(seed, &by_id);
+            record
+        })
+        .collect();
     catalog.sync_menu_seeds(active_owner_ids, records).await
 }
 
@@ -892,7 +1014,6 @@ fn system_audit_resources() -> Vec<AdminResourceSpec> {
     .field(AdminFieldSpec::int("sort"))
     .field(AdminFieldSpec::text("data_scope"))
     .field(AdminFieldSpec::json("dept_ids"))
-    .field(AdminFieldSpec::text("product_id").read_only())
     .field(AdminFieldSpec::bool("system").read_only());
     let mut roles = roles;
     roles.views = system_views(
@@ -1245,10 +1366,12 @@ mod navigation_tests {
             assert!(prefixes.contains(&"/admin/system.tenants"));
             assert!(prefixes.contains(&"/admin/product-catalog"));
             assert!(prefixes.contains(&"/admin/tenants"));
+            assert!(control_shell_available());
         }
         #[cfg(not(feature = "platform-console"))]
         {
             assert!(prefixes.is_empty());
+            assert!(!control_shell_available());
         }
     }
 
@@ -1283,6 +1406,20 @@ mod navigation_tests {
         assert_eq!(system.title_i18n["zh-CN"], "身份与权限");
         assert_eq!(ops.title_i18n["zh-CN"], "平台运维");
         assert_eq!(system.sort, 20);
+    }
+
+    #[cfg(feature = "platform-console")]
+    #[test]
+    fn platform_invite_button_is_control_under_base_users() {
+        let seeds = default_menu_seeds();
+        let invite = seeds
+            .iter()
+            .find(|menu| menu.id == "button:platform.users.invite")
+            .expect("invite button seed");
+        assert_eq!(invite.parent_id.as_deref(), Some("system.users"));
+        assert_eq!(invite.surface, Some(MenuSurface::Control));
+        assert_eq!(invite.permission.as_deref(), Some("platform.users.invite"));
+        assert!(permission_codes().contains(&"platform.users.invite"));
     }
 }
 

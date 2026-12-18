@@ -16,6 +16,27 @@ use forge_module_ai::{
 };
 use forge_secret::SecretStore;
 
+/// Bridges gateway metering to the runtime usage sink installed by the host.
+struct RuntimeUsageRecorder;
+
+impl forge_model::UsageRecorder for RuntimeUsageRecorder {
+    fn record_invocation(
+        &self,
+        tenant_product_id: &str,
+        event_id: &str,
+        tokens: u64,
+        occurred_at_unix: u64,
+    ) {
+        let _ = forge_admin_runtime::usage::emit(forge_admin_runtime::usage::UsageEvent {
+            id: event_id.to_string(),
+            tenant_product_id: tenant_product_id.to_string(),
+            metric: "ai.tokens".into(),
+            amount: tokens,
+            occurred_at_unix,
+        });
+    }
+}
+
 /// Shared handles built once and consumed by Module assemble + assistant/runs.
 pub struct AiRuntime {
     pub gateway: SharedAiGateway,
@@ -63,6 +84,7 @@ pub fn build(
             .prompts(Arc::clone(&prompts))
             .invocations(Arc::clone(&invocations) as Arc<dyn forge_model::InvocationSink>)
             .media_jobs(media_jobs as Arc<dyn forge_model::MediaJobSink>)
+            .usage_recorder(Arc::new(RuntimeUsageRecorder))
             .build()
             .map_err(|e| format!("ai gateway build: {e}"))?,
     );

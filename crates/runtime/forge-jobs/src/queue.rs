@@ -20,6 +20,9 @@ pub struct JobEnvelope {
     /// `Tenant`; only platform jobs may use `Global`. Never read from payload.
     /// Missing on deserialize fails closed (no legacy default).
     pub tenant: TenantScope,
+    /// TenantProduct instance binding captured at enqueue time.
+    #[serde(default)]
+    pub tenant_product_id: Option<String>,
     pub name: String,
     pub payload: Value,
     pub attempt: u32,
@@ -47,9 +50,16 @@ pub struct JobEnvelope {
 
 impl JobEnvelope {
     pub fn new(tenant: TenantScope, name: impl Into<String>, payload: Value) -> Self {
+        let tenant_product_id = match &tenant {
+            TenantScope::Tenant(id) => forge_kernel::core::current_tenant_product()
+                .filter(|scope| &scope.tenant_id == id)
+                .map(|scope| scope.tenant_product_id),
+            TenantScope::Global => None,
+        };
         Self {
             id: Uuid::new_v4().to_string(),
             tenant,
+            tenant_product_id,
             name: name.into(),
             payload,
             attempt: 1,
@@ -61,6 +71,11 @@ impl JobEnvelope {
             enqueue_id: None,
             trace_context: None,
         }
+    }
+
+    pub fn with_tenant_product_id(mut self, tenant_product_id: impl Into<String>) -> Self {
+        self.tenant_product_id = Some(tenant_product_id.into());
+        self
     }
 
     pub fn with_actor(mut self, actor: JobActor) -> Self {
@@ -93,6 +108,7 @@ impl JobEnvelope {
         Self {
             id: self.id.clone(),
             tenant: self.tenant.clone(),
+            tenant_product_id: self.tenant_product_id.clone(),
             name: self.name.clone(),
             payload: self.payload.clone(),
             attempt: self.attempt.saturating_add(1),

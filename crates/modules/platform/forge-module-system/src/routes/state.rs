@@ -8,17 +8,56 @@ use crate::app_catalog::SharedAppCatalog;
 use crate::enterprise_auth::{
     SharedApiKeys, SharedMfaPending, SharedTotpStore, SharedWebAuthnCreds,
 };
+use crate::platform_invite::SharedPlatformInviteLedger;
 use crate::tenant::SharedTenantScope;
 use forge_admin_runtime::{AdminRuntime, PermissionPolicy, SharedAudit};
 use forge_auth::SharedAuth;
 use forge_module_messaging_api::MessagePublisher;
 use forge_module_system_api::SharedLoginMfa;
 use std::net::SocketAddr;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 pub type SharedPublisher = Arc<dyn MessagePublisher>;
 pub type SharedAdminRuntime = Arc<AdminRuntime<PermissionPolicy>>;
 pub type SharedPermissionCodes = Arc<Vec<String>>;
+
+/// Validates deployment-scoped file attachments referenced by a tenant create.
+/// Implemented at host wiring over the storage module; the system module keeps
+/// no direct dependency on storage.
+pub trait TenantAttachmentValidator: Send + Sync {
+    fn validate<'a>(
+        &'a self,
+        actor: &'a forge_auth::CurrentUser,
+        file_ids: &'a [String],
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
+}
+
+/// Default used when no storage module is mounted: non-empty attachments fail
+/// closed.
+#[allow(dead_code)]
+pub struct DenyAttachments;
+
+impl TenantAttachmentValidator for DenyAttachments {
+    fn validate<'a>(
+        &'a self,
+        _actor: &'a forge_auth::CurrentUser,
+        file_ids: &'a [String],
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async move {
+            if file_ids.is_empty() {
+                Ok(())
+            } else {
+                Err("attachment storage unavailable".into())
+            }
+        })
+    }
+}
+
+pub type SharedTenantAttachments = Arc<dyn TenantAttachmentValidator>;
+pub type SharedScimStore = Arc<dyn crate::scim::ScimStore>;
+
 
 /// Closed state for system public + protected routers.
 #[derive(Clone)]
@@ -50,6 +89,15 @@ pub struct SystemState {
     pub shell_resolver: crate::SharedShellResolver,
     /// Declarative product catalog for tenant entitlement.
     pub products: crate::SharedProductRegistry,
+    /// Platform invite tokens + activation outbox queue (Task 26 / 36).
+    pub invites: SharedPlatformInviteLedger,
+    pub tenant_attachments: SharedTenantAttachments,
+    /// SCIM directory (W7-5b); in-memory or Postgres-backed.
+    pub scim: SharedScimStore,
+    /// OIDC provider runtime; `None` keeps `/auth/oidc/callback` closed.
+    pub oidc: Option<std::sync::Arc<crate::oidc::OidcRuntime>>,
+    /// SAML ACS runtime; `None` keeps `/auth/saml/callback` closed.
+    pub saml: Option<std::sync::Arc<crate::saml::SamlRuntime>>,
     pub cookie_secure: bool,
     pub trust_forwarded: bool,
 }
@@ -95,6 +143,9 @@ from_ref_field!(app_catalog, SharedAppCatalog);
 from_ref_field!(shell_index, std::sync::Arc<crate::AppShellIndex>);
 from_ref_field!(shell_resolver, crate::SharedShellResolver);
 from_ref_field!(products, crate::SharedProductRegistry);
+from_ref_field!(invites, SharedPlatformInviteLedger);
+from_ref_field!(tenant_attachments, SharedTenantAttachments);
+from_ref_field!(scim, SharedScimStore);
 
 impl axum::extract::FromRef<SystemState> for SecureSessionCookie {
     fn from_ref(state: &SystemState) -> Self {

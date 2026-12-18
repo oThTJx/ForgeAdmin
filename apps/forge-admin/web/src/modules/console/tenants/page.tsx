@@ -19,6 +19,7 @@ import {
   type ProColumns,
   type ProFormInstance,
 } from "@ant-design/pro-components";
+import { resolveUploadTarget } from "@/modules/infra/integrations/model";
 import {
   App,
   Button,
@@ -31,6 +32,7 @@ import {
   Tag,
   Tooltip,
   Typography,
+  Upload,
 } from "antd";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -41,7 +43,7 @@ import { buildTenantPayload } from "./payload";
 type TenantRow = {
   id: string;
   name: string;
-  status: "active" | "disabled";
+  status: "active" | "disabled" | "suspended" | "pending_deletion";
   description?: string | null;
   product_ids?: string[];
   /** Members holding the tenant system role of any assigned product. */
@@ -60,6 +62,10 @@ type TenantForm = {
   description?: string;
   product_ids?: string[];
   admin_user_ids?: string[];
+  owner_email?: string;
+  owner_name?: string;
+  initial_password?: string;
+  attachment_file_ids?: string[];
 };
 
 type ProductRow = {
@@ -121,6 +127,9 @@ export default function TenantsPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TenantRow | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const attachmentIds =
+    (Form.useWatch("attachment_file_ids", form) as string[] | undefined) ?? [];
   const [adminSearch, setAdminSearch] = useState("");
   const [adminQuery, setAdminQuery] = useState("");
   const selectedAdminIds = Form.useWatch("admin_user_ids", form) as
@@ -249,6 +258,45 @@ export default function TenantsPage() {
     onError: (err: Error) => message.error(err.message),
   });
 
+  const lifecycleMutation = useMutation({
+    mutationFn: async ({
+      id,
+      action,
+    }: {
+      id: string;
+      action: "suspend" | "resume" | "request-delete" | "cancel-delete";
+    }) =>
+      client.post(
+        `/admin/tenants/${encodeURIComponent(id)}/${action}`,
+      ),
+    onSuccess: async () => {
+      message.success(t("common.saved"));
+      await queryClient.invalidateQueries({ queryKey: adminQueryKeys.tenants.all() });
+      await reload();
+    },
+    onError: (err: Error) => message.error(err.message),
+  });
+
+  const exportMutation = useMutation({
+    mutationFn: (id: string) =>
+      client.post<{ data: unknown }>(
+        `/admin/tenants/${encodeURIComponent(id)}/export`,
+      ),
+    onSuccess: (body, id) => {
+      const blob = new Blob([JSON.stringify(body.data ?? body, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `tenant-${id}-archive.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      message.success(t("common.saved"));
+    },
+    onError: (err: Error) => message.error(err.message),
+  });
+
   const openCreate = () => {
     setEditing(null);
     setAdminSearch("");
@@ -260,6 +308,10 @@ export default function TenantsPage() {
       description: "",
       product_ids: [],
       admin_user_ids: [],
+      owner_email: "",
+      owner_name: "",
+      initial_password: "",
+      attachment_file_ids: [],
     });
     setOpen(true);
   };
@@ -270,12 +322,45 @@ export default function TenantsPage() {
     setAdminQuery("");
     form.setFieldsValue({
       name: row.name,
-      status: row.status,
+      // Lifecycle states are changed through the dedicated actions, not the
+      // edit form, which only toggles active/disabled.
+      status: row.status === "active" ? "active" : "disabled",
       description: row.description ?? "",
       product_ids: row.product_ids ?? [],
       admin_user_ids: row.admin_user_ids,
     });
     setOpen(true);
+  };
+
+  const uploadAttachment = async (file: File) => {
+    setUploadingAttachment(true);
+    try {
+      const intent = await adminApi.createUploadUrl({
+        filename: file.name,
+        content_type: file.type || "application/octet-stream",
+        expected_size: file.size,
+      });
+      const target = resolveUploadTarget(client.baseUrl, intent);
+      const headers: Record<string, string> = { ...target.headers };
+      if (!Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) {
+        headers["content-type"] = file.type || "application/octet-stream";
+      }
+      const response = await fetch(target.url, {
+        method: target.method,
+        headers,
+        body: file,
+      });
+      if (!response.ok) throw new Error(`upload failed (${response.status})`);
+      const done = await adminApi.completeUpload(intent.intent_id);
+      const fileId = String((done.data as { id?: string } | undefined)?.id ?? intent.intent_id);
+      form.setFieldValue("attachment_file_ids", [...attachmentIds, fileId]);
+      message.success(t("common.uploaded"));
+    } catch (err) {
+      message.error((err as Error).message);
+    } finally {
+      setUploadingAttachment(false);
+    }
+    return false;
   };
 
   const columnsDef = useMemo<ProColumns<TenantRow>[]>(() => {
@@ -297,13 +382,25 @@ export default function TenantsPage() {
         dataIndex: "status",
         search: false,
         width: 110,
-        render: (_, row) => (
-          <Tag color={row.status === "active" ? "success" : "default"}>
-            {row.status === "active"
+        render: (_, row) => {
+          const color =
+            row.status === "active"
+              ? "success"
+              : row.status === "suspended"
+                ? "warning"
+                : row.status === "pending_deletion"
+                  ? "error"
+                  : "default";
+          const label =
+            row.status === "active"
               ? t("tenants.statusActive")
-              : t("tenants.statusDisabled")}
-          </Tag>
-        ),
+              : row.status === "suspended"
+                ? t("tenants.statusSuspended")
+                : row.status === "pending_deletion"
+                  ? t("tenants.statusPendingDeletion")
+                  : t("tenants.statusDisabled");
+          return <Tag color={color}>{label}</Tag>;
+        },
       },
       ...(policy.mode === "multi"
         ? ([
@@ -364,7 +461,7 @@ export default function TenantsPage() {
       {
         title: t("common.operations"),
         valueType: "option",
-        width: 160,
+        width: 360,
         render: (_, row) => {
           const isDefault = row.id === DEFAULT_TENANT;
           const blockedDelete =
@@ -378,6 +475,71 @@ export default function TenantsPage() {
                 onClick={() => openEdit(row)}
               >
                 {t("common.edit")}
+              </Button>
+              <Button
+                type="link"
+                size="small"
+                disabled={row.status !== "active"}
+                loading={
+                  lifecycleMutation.isPending &&
+                  lifecycleMutation.variables?.id === row.id
+                }
+                onClick={() =>
+                  lifecycleMutation.mutate({ id: row.id, action: "suspend" })
+                }
+              >
+                {t("tenants.suspend")}
+              </Button>
+              <Button
+                type="link"
+                size="small"
+                disabled={row.status !== "suspended"}
+                onClick={() =>
+                  lifecycleMutation.mutate({ id: row.id, action: "resume" })
+                }
+              >
+                {t("tenants.resume")}
+              </Button>
+              <Popconfirm
+                title={t("tenants.requestDeleteConfirm", { name: row.name })}
+                okText={t("tenants.requestDelete")}
+                cancelText={t("common.cancel")}
+                disabled={!["active", "suspended"].includes(row.status)}
+                onConfirm={() =>
+                  lifecycleMutation.mutate({
+                    id: row.id,
+                    action: "request-delete",
+                  })
+                }
+              >
+                <Button
+                  type="link"
+                  size="small"
+                  danger
+                  disabled={!["active", "suspended"].includes(row.status)}
+                >
+                  {t("tenants.requestDelete")}
+                </Button>
+              </Popconfirm>
+              <Button
+                type="link"
+                size="small"
+                disabled={row.status !== "pending_deletion"}
+                onClick={() =>
+                  lifecycleMutation.mutate({ id: row.id, action: "cancel-delete" })
+                }
+              >
+                {t("tenants.cancelDelete")}
+              </Button>
+              <Button
+                type="link"
+                size="small"
+                loading={
+                  exportMutation.isPending && exportMutation.variables === row.id
+                }
+                onClick={() => exportMutation.mutate(row.id)}
+              >
+                {t("tenants.exportArchive")}
               </Button>
               <Popconfirm
                 title={t("tenants.deleteConfirm", { name: row.name })}
@@ -563,42 +725,78 @@ export default function TenantsPage() {
                 />
               </Form.Item>
             )}
-            <Form.Item
-              name="admin_user_ids"
-              label={t("tenants.admins")}
-              extra={adminUsersErrorMessage ?? t("tenants.adminsHint")}
-              rules={
-                // A create always starts with at least one administrator, in
-                // both scope modes. An existing tenant may still have none;
-                // refusing an untouched empty set would make it impossible to
-                // rename. A removal of the last administrator is refused by the
-                // server (`tenant_admin_required`).
-                editing
-                  ? []
-                  : [{ required: true, message: t("tenants.adminRequired") }]
-              }
-            >
-              <Select
-                // Remounting per open clears the (uncontrolled) search box a
-                // previous session left behind.
-                key={open ? "tenant-admins-open" : "tenant-admins-closed"}
-                mode="multiple"
-                showSearch
-                filterOption={false}
-                onSearch={(value) => setAdminSearch(value)}
-                allowClear
-                loading={adminUsersLoading}
-                status={adminUsersErrorMessage ? "error" : undefined}
-                notFoundContent={
-                  adminUsersErrorMessage ? (
-                    <AdminState tone="error" title={adminUsersErrorMessage} />
-                  ) : undefined
-                }
-                placeholder={t("tenants.adminsPlaceholder")}
-                data-testid="tenant-admins"
-                options={adminOptions}
-              />
-            </Form.Item>
+            {!editing && (
+              <>
+                <Form.Item
+                  name="owner_email"
+                  label={t("tenants.ownerEmail")}
+                  rules={[
+                    { required: true, message: t("tenants.ownerEmailRequired") },
+                    { type: "email" },
+                  ]}
+                >
+                  <Input data-testid="tenant-owner-email" />
+                </Form.Item>
+                <Form.Item name="owner_name" label={t("tenants.ownerName")}>
+                  <Input data-testid="tenant-owner-name" />
+                </Form.Item>
+                <Form.Item name="initial_password" label={t("tenants.initialPassword")}>
+                  <Input.Password data-testid="tenant-owner-password" />
+                </Form.Item>
+                <Form.Item
+                  name="attachment_file_ids"
+                  label={t("tenants.attachments")}
+                  className="fa-form-span"
+                >
+                  <Upload
+                    multiple
+                    showUploadList={false}
+                    beforeUpload={(file) => uploadAttachment(file as File)}
+                  >
+                    <Button loading={uploadingAttachment} data-testid="tenant-attachment-upload">
+                      {t("tenants.uploadAttachment")}
+                    </Button>
+                  </Upload>
+                  <Space wrap style={{ marginTop: 8 }}>
+                    {attachmentIds.map((id) => (
+                      <Tag
+                        key={id}
+                        closable
+                        onClose={() =>
+                          form.setFieldValue(
+                            "attachment_file_ids",
+                            attachmentIds.filter((item) => item !== id),
+                          )
+                        }
+                      >
+                        {id}
+                      </Tag>
+                    ))}
+                  </Space>
+                </Form.Item>
+              </>
+            )}
+            {editing && (
+              <Form.Item
+                name="admin_user_ids"
+                label={t("tenants.admins")}
+                extra={adminUsersErrorMessage ?? t("tenants.adminsHint")}
+              >
+                <Select
+                  key={open ? "tenant-admins-open" : "tenant-admins-closed"}
+                  mode="multiple"
+                  showSearch
+                  filterOption={false}
+                  onSearch={(value) => setAdminSearch(value)}
+                  allowClear
+                  loading={adminUsersLoading}
+                  status={adminUsersErrorMessage ? "error" : undefined}
+                  placeholder={t("tenants.adminsPlaceholder")}
+                  data-testid="tenant-admins"
+                  options={adminOptions}
+                />
+              </Form.Item>
+            )}
             <Form.Item
               name="description"
               label={t("tenants.description")}

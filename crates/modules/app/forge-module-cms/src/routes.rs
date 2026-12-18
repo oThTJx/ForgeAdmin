@@ -8,7 +8,8 @@ use axum::{Json, Router};
 use forge_admin_runtime::{append_audit, SharedAudit};
 use forge_auth::{require_permission as require_perm, CurrentUser, MemberPrincipal};
 use forge_kernel::core::{
-    attrs_tenant, attrs_tenant_context, permissions_grant, validate_tenant_id,
+    attrs_tenant, attrs_tenant_context, current_tenant_product, permissions_grant,
+    require_tenant_product_id, validate_tenant_id, SINGLE_TENANT_ID,
 };
 use forge_web_axum::{
     MemberRouterContribution, PublicRouterContribution, RouteCatalog, RouterContribution, WebError,
@@ -28,14 +29,13 @@ pub struct CmsHttpState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum CmsAccess {
-    Off,
     All,
     Tenant(String),
 }
 
 fn cms_access(user: &CurrentUser, tenant_scoped: bool) -> Result<CmsAccess, WebError> {
     if !tenant_scoped {
-        return Ok(CmsAccess::Off);
+        return Ok(CmsAccess::Tenant(SINGLE_TENANT_ID.to_string()));
     }
     if permissions_grant(user.user.permissions.iter().map(String::as_str), "*") {
         return Ok(match attrs_tenant_context(&user.user.attrs) {
@@ -59,27 +59,44 @@ fn tenant_filter(access: &CmsAccess) -> Option<String> {
 
 fn visible(access: &CmsAccess, tenant: Option<&str>) -> bool {
     match access {
-        CmsAccess::Off | CmsAccess::All => true,
-        CmsAccess::Tenant(current) => tenant == Some(current.as_str()) || tenant.is_none(),
+        CmsAccess::All => true,
+        CmsAccess::Tenant(current) => tenant == Some(current.as_str()),
     }
 }
 
 fn writable(access: &CmsAccess, tenant: Option<&str>) -> bool {
-    !matches!(access, CmsAccess::Tenant(_)) || tenant.is_some()
+    match access {
+        CmsAccess::All => true,
+        CmsAccess::Tenant(current) => tenant == Some(current.as_str()),
+    }
 }
 
 fn write_tenant(user: &CurrentUser, tenant_scoped: bool) -> Result<Option<String>, WebError> {
     if !tenant_scoped {
-        return Ok(None);
+        return Ok(Some(SINGLE_TENANT_ID.to_string()));
     }
     if permissions_grant(user.user.permissions.iter().map(String::as_str), "*") {
-        return Ok(attrs_tenant_context(&user.user.attrs).map(str::to_string));
+        return Ok(attrs_tenant_context(&user.user.attrs)
+            .map(str::to_string)
+            .or_else(|| {
+                current_tenant_product().map(|scope| scope.tenant_id.as_str().to_string())
+            }));
     }
     let raw = attrs_tenant(&user.user.attrs)
         .ok_or_else(|| WebError::Forbidden("tenant_required".into()))?;
     validate_tenant_id(raw)
         .map(Some)
         .map_err(|_| WebError::Forbidden("tenant_invalid".into()))
+}
+
+fn require_product_scope() -> Result<String, WebError> {
+    require_tenant_product_id().map_err(|_| WebError::Forbidden("tenant_product_required".into()))
+}
+
+fn current_tenant_id() -> Result<String, WebError> {
+    current_tenant_product()
+        .map(|scope| scope.tenant_id.as_str().to_string())
+        .ok_or_else(|| WebError::Forbidden("tenant_product_required".into()))
 }
 
 fn map(error: CmsError) -> WebError {
@@ -125,8 +142,6 @@ async fn list_content(
         status: params.get("status").cloned(),
         query: params.get("q").cloned(),
         tenant_id: tenant_filter(&access),
-        include_global: state.tenant_scoped,
-        global_only: false,
         published_only: false,
         limit: Some(size as i64),
         offset: Some((page - 1) as i64 * size as i64),
@@ -210,6 +225,7 @@ async fn upsert_content(
                 starts_at_unix_ms: body.starts_at_unix_ms,
                 ends_at_unix_ms: body.ends_at_unix_ms,
                 tenant_id,
+                tenant_product_id: None,
                 version: 0,
                 created_at_unix_ms: 0,
                 updated_at_unix_ms: 0,
@@ -326,14 +342,14 @@ async fn public_list(
     Path(kind): Path<String>,
     Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
+    require_product_scope()?;
+    let tenant_id = current_tenant_id()?;
     let (page, size) = page_from_query(&params);
     let filter = ContentFilter {
         kind: Some(kind),
         status: None,
         query: None,
-        tenant_id: None,
-        include_global: true,
-        global_only: true,
+        tenant_id: Some(tenant_id),
         published_only: true,
         limit: Some(size as i64),
         offset: Some((page - 1) as i64 * size as i64),
@@ -347,12 +363,13 @@ async fn public_get(
     State(state): State<CmsHttpState>,
     Path((kind, slug)): Path<(String, String)>,
 ) -> Result<Json<Value>, WebError> {
+    require_product_scope()?;
+    let tenant_id = current_tenant_id()?;
     let content = state
         .store
-        .get_published(None, &kind, &slug, now_ms())
+        .get_published(Some(&tenant_id), &kind, &slug, now_ms())
         .await
         .map_err(map)?
-        .filter(|content| content.tenant_id.is_none())
         .ok_or(WebError::NotFound)?;
     Ok(Json(json!({ "data": content })))
 }
@@ -374,14 +391,17 @@ async fn member_list(
     Path(kind): Path<String>,
     Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Result<Json<Value>, WebError> {
+    let scope = current_tenant_product()
+        .ok_or_else(|| WebError::Forbidden("tenant_product_required".into()))?;
+    if scope.tenant_id.as_str() != principal.tenant_id {
+        return Err(WebError::Forbidden("tenant_product_forbidden".into()));
+    }
     let (page, size) = page_from_query(&params);
     let filter = ContentFilter {
         kind: Some(kind),
         status: None,
         query: None,
         tenant_id: Some(principal.tenant_id.clone()),
-        include_global: true,
-        global_only: false,
         published_only: true,
         limit: Some(size as i64),
         offset: Some((page - 1) as i64 * size as i64),
@@ -396,6 +416,11 @@ async fn member_get(
     State(state): State<CmsHttpState>,
     Path((kind, slug)): Path<(String, String)>,
 ) -> Result<Json<Value>, WebError> {
+    let scope = current_tenant_product()
+        .ok_or_else(|| WebError::Forbidden("tenant_product_required".into()))?;
+    if scope.tenant_id.as_str() != principal.tenant_id {
+        return Err(WebError::Forbidden("tenant_product_forbidden".into()));
+    }
     let content = state
         .store
         .get_published(Some(&principal.tenant_id), &kind, &slug, now_ms())
@@ -414,4 +439,135 @@ pub fn member_routes(state: CmsHttpState) -> MemberRouterContribution {
         .route("/member/content/{kind}/{slug}", get(member_get))
         .with_state(state);
     MemberRouterContribution::new(router, catalog)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::{Content, MemoryContentStore};
+    use forge_admin_runtime::MemoryAuditLog;
+    use forge_kernel::core::{with_tenant, with_tenant_product, TenantContext, TenantId, TenantProductScope};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    async fn in_scope<F: std::future::Future>(tenant: &str, product: &str, fut: F) -> F::Output {
+        let tenant_id = TenantId::new(tenant).unwrap();
+        let scope = TenantProductScope {
+            tenant_id: tenant_id.clone(),
+            tenant_product_id: product.to_string(),
+        };
+        with_tenant_product(scope, with_tenant(TenantContext::Tenant(tenant_id), fut)).await
+    }
+
+    fn state() -> CmsHttpState {
+        CmsHttpState {
+            store: Arc::new(MemoryContentStore::new()),
+            audit: MemoryAuditLog::shared(),
+            tenant_scoped: true,
+        }
+    }
+
+    fn content(title: &str) -> Content {
+        Content {
+            id: String::new(),
+            kind: "page".into(),
+            slug: "about".into(),
+            title: title.into(),
+            body: None,
+            image_url: None,
+            link_url: None,
+            sort: 0,
+            status: "published".into(),
+            starts_at_unix_ms: 0,
+            ends_at_unix_ms: 0,
+            tenant_id: Some("t1".into()),
+            tenant_product_id: None,
+            version: 0,
+            created_at_unix_ms: 0,
+            updated_at_unix_ms: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn public_and_member_reads_require_product_context_and_isolate_instances() {
+        let state = state();
+        for (product, title) in [("t1:mall", "Mall"), ("t1:cms", "Cms")] {
+            in_scope("t1", product, async {
+                state
+                    .store
+                    .upsert(content(title), "test")
+                    .await
+                    .unwrap();
+            })
+            .await;
+        }
+
+        let missing = public_list(
+            State(state.clone()),
+            Path("page".into()),
+            Query(BTreeMap::new()),
+        )
+        .await;
+        assert!(missing.is_err(), "public read without product must fail closed");
+
+        let (status, body) = in_scope("t1", "t1:mall", async {
+            let listed = public_list(
+                State(state.clone()),
+                Path("page".into()),
+                Query(BTreeMap::new()),
+            )
+            .await
+            .unwrap();
+            let body = listed.0;
+            let fetched = public_get(
+                State(state.clone()),
+                Path(("page".into(), "about".into())),
+            )
+            .await
+            .unwrap();
+            (body, fetched.0)
+        })
+        .await;
+        assert_eq!(status["data"][0]["title"], "Mall");
+        assert_eq!(body["data"]["title"], "Mall");
+
+        let principal = MemberPrincipal {
+            member_id: "m1".into(),
+            tenant_id: "t1".into(),
+            test_only: false,
+        };
+        let wrong_tenant = in_scope("t2", "t2:mall", async {
+            member_list(
+                principal.clone(),
+                State(state.clone()),
+                Path("page".into()),
+                Query(BTreeMap::new()),
+            )
+            .await
+        })
+        .await;
+        assert!(wrong_tenant.is_err(), "member tenant must match product tenant");
+
+        let member_body = in_scope("t1", "t1:cms", async {
+            let listed = member_list(
+                principal.clone(),
+                State(state.clone()),
+                Path("page".into()),
+                Query(BTreeMap::new()),
+            )
+            .await
+            .unwrap();
+            assert_eq!(listed.0["data"][0]["title"], "Cms");
+            let fetched = member_get(
+                principal,
+                State(state),
+                Path(("page".into(), "about".into())),
+            )
+            .await
+            .unwrap();
+            fetched.0
+        })
+        .await;
+        assert_eq!(member_body["data"]["title"], "Cms");
+    }
 }

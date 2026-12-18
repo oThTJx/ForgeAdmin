@@ -6,7 +6,9 @@ use crate::wiring::verification_delivery::DisabledVerificationDelivery;
 use forge_contracts::storage::{ObjectKey, ObjectStoreError};
 use forge_kernel::HotSwap;
 use forge_messaging_smtp::SmtpEmailTransport;
-use forge_module_integrations::{empty_platform_secrets, ConnectionStore, IntegrationApply};
+use forge_module_integrations::{
+    empty_platform_secrets, ConnectionScope, ConnectionStore, IntegrationApply,
+};
 use forge_module_messaging::{DisabledSmsTransport, LogEmailTransport};
 use forge_module_messaging_api::{
     EmailTransport, SmsMessage, SmsTransport, TemplateCatalog, VerificationChannel,
@@ -132,11 +134,20 @@ impl IntegrationsRuntime {
         self.apply_all_storage_providers().await?;
         let mut failures = Vec::new();
         for key in ["smtp", "aliyun_sms", "tencent_sms"] {
-            let exists = self.store.get(key).await.ok().flatten().is_some();
+            let exists = self
+                .store
+                .get(&ConnectionScope::Deployment, key)
+                .await
+                .ok()
+                .flatten()
+                .is_some();
             match self.apply_provider(key).await {
                 Ok(()) => {
                     if exists {
-                        let _ = self.store.record_apply(key, true, None).await;
+                        let _ = self
+                            .store
+                            .record_apply(&ConnectionScope::Deployment, key, true, None)
+                            .await;
                     }
                 }
                 Err(error) => {
@@ -148,7 +159,12 @@ impl IntegrationsRuntime {
                     if exists {
                         let _ = self
                             .store
-                            .record_apply(key, false, Some(error.clone()))
+                            .record_apply(
+                                &ConnectionScope::Deployment,
+                                key,
+                                false,
+                                Some(error.clone()),
+                            )
                             .await;
                     }
                     failures.push(format!("{key}: {error}"));
@@ -166,7 +182,11 @@ impl IntegrationsRuntime {
     }
 
     async fn apply_provider(&self, provider_key: &str) -> Result<(), String> {
-        let Some(row) = self.store.get(provider_key).await? else {
+        let Some(row) = self
+            .store
+            .get(&ConnectionScope::Deployment, provider_key)
+            .await?
+        else {
             return Ok(());
         };
 
@@ -284,7 +304,7 @@ impl IntegrationApply for IntegrationsRuntime {
             "oidc" | "wechat_oa" | "wechat_mnp" | "wechat_open" => {
                 let row = self
                     .store
-                    .get(provider_key)
+                    .get(&ConnectionScope::Deployment, provider_key)
                     .await?
                     .ok_or_else(|| format!("{provider_key} not saved"))?;
                 if !row.enabled {

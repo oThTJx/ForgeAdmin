@@ -42,7 +42,7 @@ for p in \
   crates/modules/platform/forge-module-storage \
   crates/modules/platform/forge-module-messaging \
   crates/modules/platform/forge-module-messaging-api \
-  crates/modules/platform/forge-module-integrations \
+  crates/modules/hosted/forge-module-integrations \
   crates/modules/platform/forge-module-member \
   crates/modules/app/forge-module-crm \
   crates/modules/internal/forge-module-health \
@@ -68,7 +68,7 @@ for needle in \
   crates/modules/platform/forge-module-storage \
   crates/modules/platform/forge-module-messaging \
   crates/modules/platform/forge-module-messaging-api \
-  crates/modules/platform/forge-module-integrations \
+  crates/modules/hosted/forge-module-integrations \
   crates/modules/platform/forge-module-member \
   crates/modules/app/forge-module-crm \
   crates/modules/internal/forge-module-health \

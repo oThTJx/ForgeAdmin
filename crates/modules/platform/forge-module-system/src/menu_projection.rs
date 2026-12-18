@@ -21,6 +21,7 @@ pub fn project_shell_menus(
     let by_id: BTreeMap<&str, &MenuRecord> =
         all.iter().map(|m| (m.id.as_str(), m)).collect();
     let mut seen: BTreeSet<String> = primary.iter().map(|m| m.id.clone()).collect();
+    let mut reparented_ancestors: BTreeSet<String> = BTreeSet::new();
 
     for pack in &shell.packs {
         let mut matched = Vec::new();
@@ -31,6 +32,18 @@ pub fn project_shell_menus(
         }
         if matched.is_empty() {
             continue;
+        }
+        for row in &matched {
+            let mut cursor = row.parent_id.as_deref();
+            while let Some(parent_id) = cursor {
+                let Some(parent) = by_id.get(parent_id) else {
+                    break;
+                };
+                if parent.menu_type == "dir" {
+                    reparented_ancestors.insert(parent.id.clone());
+                }
+                cursor = parent.parent_id.as_deref();
+            }
         }
         let dir_id = format!("shell.embed.{}", pack.pack_id);
         if seen.insert(dir_id.clone()) {
@@ -55,6 +68,15 @@ pub fn project_shell_menus(
             }
         }
     }
+    let parents_with_children: BTreeSet<String> = primary
+        .iter()
+        .filter_map(|m| m.parent_id.clone())
+        .collect();
+    primary.retain(|menu| {
+        !(menu.menu_type == "dir"
+            && reparented_ancestors.contains(&menu.id)
+            && !parents_with_children.contains(&menu.id))
+    });
     primary
 }
 

@@ -33,7 +33,9 @@ impl ProductStore for MemoryCatalog {
     fn product_in_use(&self, id: String) -> CatalogFuture<'_, bool> {
         Box::pin(async move {
             let g = self.inner.lock().expect("poison");
-            Ok(g.tenant_products.iter().any(|(_, product)| product == &id))
+            Ok(g.tenant_product_instances.iter().any(|row| {
+                row.product_id == id && row.status != TenantProductStatus::Uninstalled
+            }))
         })
     }
 }

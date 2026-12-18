@@ -1,6 +1,6 @@
 //! Host-owned durable runs menu + permissions (feature `agent-run`).
 
-use forge_admin_runtime::{i18n_map, MenuSeed};
+use forge_admin_runtime::{i18n_map, MenuSeed, MenuSurface};
 
 const OWNER: &str = "forge.host.runs";
 pub const PERMISSION_CREATE: &str = "runs.create";
@@ -18,6 +18,7 @@ pub fn append(menus: &mut Vec<MenuSeed>, permission_codes: &mut Vec<String>) {
     }
     menus.push(MenuSeed {
         id: "ops.runs".into(),
+        surface: Some(MenuSurface::Control),
         parent_id: None,
         title: "运行".into(),
         title_i18n: i18n_map("运行", "Runs"),

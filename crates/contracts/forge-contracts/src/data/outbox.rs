@@ -14,6 +14,8 @@ pub struct PendingEvent {
     pub id: String,
     /// Tenant boundary stamped on the published envelope (ADR-031 §7).
     pub tenant: TenantScope,
+    /// TenantProduct instance binding captured when the event is staged.
+    pub tenant_product_id: Option<String>,
     pub topic: String,
     pub payload: Value,
     pub created_at_unix: u64,
@@ -25,9 +27,16 @@ impl PendingEvent {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
+        let tenant_product_id = match &tenant {
+            TenantScope::Tenant(id) => forge_kernel::core::current_tenant_product()
+                .filter(|scope| &scope.tenant_id == id)
+                .map(|scope| scope.tenant_product_id),
+            TenantScope::Global => None,
+        };
         Self {
             id: uuid_v4(),
             tenant,
+            tenant_product_id,
             topic: topic.into(),
             payload,
             created_at_unix,

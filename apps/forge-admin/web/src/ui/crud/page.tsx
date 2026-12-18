@@ -155,6 +155,8 @@ export type CrudPageProps = {
   parentField?: string;
   description?: string;
   extraActions?: (row: Row, helpers: { openEdit: (row: Row) => void; reload: () => void }) => ReactNode;
+  /** Extra toolbar controls rendered beside the primary actions. */
+  toolbarExtra?: ReactNode;
   hideSearch?: boolean;
   /** Always merged into list query filters (e.g. dict type_code). */
   fixedFilters?: Record<string, string | number | boolean>;
@@ -179,6 +181,7 @@ function CrudPage({
   parentField = "parent_id",
   description,
   extraActions,
+  toolbarExtra,
   hideSearch = false,
   fixedFilters,
   createDefaults,
@@ -1095,7 +1098,7 @@ function CrudPage({
         }
         /* LEFT: data ops (create/import/export/recycle). RIGHT: views + option icons. */
         toolbar={
-          compact || (!overflowActions.length && !(hideTitle && description))
+          compact || (!overflowActions.length && !(hideTitle && description) && !toolbarExtra)
             ? undefined
             : {
                 title: (
@@ -1103,6 +1106,7 @@ function CrudPage({
                     {hideTitle && description ? (
                       <span className="fa-table-subtitle">{description}</span>
                     ) : null}
+                    {toolbarExtra}
                     {overflowActions.length ? (
                       <ActionOverflow
                         compact={false}

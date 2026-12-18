@@ -4,7 +4,7 @@ mod support;
 
 use std::sync::Arc;
 
-use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
+use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
     ClaimOutcome, EmptyRecipientDirectory, IdempotencyStore, InboxCategoryCount, InboxFilter,
     InboxFuture, InboxRecord, InboxStore, MemoryCampaignStore, MemoryIdempotencyStore,
@@ -21,7 +21,7 @@ fn ctx() -> ModuleContext {
             attrs: Default::default(),
             perm_version: 1,
         },
-        tenant: None,
+        tenant: Some(TenantId::new("default").expect("valid tenant")),
         trace_id: "test".into(),
         actor: ActorKind::User,
     }

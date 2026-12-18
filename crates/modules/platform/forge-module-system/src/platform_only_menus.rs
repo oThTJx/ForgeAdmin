@@ -1,34 +1,26 @@
-//! Menu grantability by identity domain (design 2026-12-16 §8).
+//! Menu grantability by surface (design 2026-12-17 §3).
 //!
-//! The platform application carries deployment-level surfaces (tenants,
-//! applications, monitoring, ops, AI/payment/integration consoles). Those menus
-//! must never be granted to a tenant role: the tenant-admin product ships its
-//! own explicit menu set (users/roles/depts/settings), and the product-level
-//! menu ceiling is not a security boundary on its own.
+//! `MenuRecord.surface == Control` is the sole authority: control-plane menus
+//! must never be granted to a tenant role. There is no parallel id blacklist.
 
-/// Menus that only the platform domain may grant.
-pub fn is_platform_only_menu(id: &str) -> bool {
-    matches!(
-        id,
-        "dashboard"
-            | "system.tenants"
-            | "system.apps"
-            | "system.menus"
-            | "system.products"
-            | "capabilities"
-    ) || id.starts_with("monitor.")
-        || id.starts_with("ops.")
-        || id.starts_with("system.infra")
-        || id.starts_with("button:payment.")
-        || id.starts_with("button:ai.")
-        || id.starts_with("button:integrations.")
-        || id.starts_with("button:system.apikey")
-        || id.starts_with("button:admin.saved_views")
-}
+use crate::catalog::MenuRecord;
+use crate::MenuSurface;
+use std::collections::HashMap;
 
-/// Reject a tenant-role grant list that contains platform-only menus.
-pub fn validate_tenant_menu_grants(menu_ids: &[String]) -> Result<(), String> {
-    if let Some(id) = menu_ids.iter().find(|id| is_platform_only_menu(id)) {
+/// Reject a tenant-role grant list that names a `control`-surface menu.
+pub fn validate_tenant_menu_grants(
+    menus: &[MenuRecord],
+    menu_ids: &[String],
+) -> Result<(), String> {
+    let by_id: HashMap<&str, &MenuRecord> = menus
+        .iter()
+        .map(|menu| (menu.id.as_str(), menu))
+        .collect();
+    if let Some(id) = menu_ids.iter().find(|id| {
+        by_id
+            .get(id.as_str())
+            .is_some_and(|menu| menu.surface == MenuSurface::Control)
+    }) {
         return Err(format!("platform_only_menu: {id}"));
     }
     Ok(())

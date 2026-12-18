@@ -37,7 +37,12 @@ vi.mock("@/runtime/forge-client", () => ({
   client: {
     post: async (path: string, body: unknown) => {
       fixtures.writes.push({ path, body });
-      return { ok: true };
+      return {
+        ok: true,
+        scope: "tenant_base",
+        product_id: null,
+        product_selection_required: false,
+      };
     },
   },
 }));
@@ -137,13 +142,18 @@ describe("user menu switchers", () => {
     expect(screen.getByRole("menuitem", { name: /Switch tenant/ })).toBeTruthy();
   });
 
-  it("drops the product switch for a single-product session", async () => {
-    fixtures.identity = { ...multiTenantMultiProduct, products: [multiTenantMultiProduct.products![0]] };
+  it("keeps product entry for a single-product tenant session", async () => {
+    fixtures.identity = {
+      ...multiTenantMultiProduct,
+      scope: "tenant_base",
+      products: [multiTenantMultiProduct.products![0]],
+    };
     renderHeader();
 
     await openUserMenu();
     expect(await screen.findByRole("menuitem", { name: /Switch tenant/ })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Switch system" })).toBeNull();
+    // Tenant base still needs an explicit product entry path even with one product.
+    expect(await screen.findByRole("menuitem", { name: "Switch system" })).toBeTruthy();
   });
 
   it("drops the tenant switch for a single-membership session", async () => {
@@ -155,7 +165,7 @@ describe("user menu switchers", () => {
     expect(screen.queryByRole("menuitem", { name: /Switch tenant/ })).toBeNull();
   });
 
-  it("binds the chosen tenant through the session endpoint and re-enters the picker", async () => {
+  it("binds the chosen tenant and lands on tenant_base", async () => {
     fixtures.identity = multiTenantMultiProduct;
     renderHeader();
 
@@ -174,6 +184,6 @@ describe("user menu switchers", () => {
         },
       ]);
     });
-    expect(fixtures.navigations).toEqual(["/select-product"]);
+    expect(fixtures.navigations).toEqual(["/tenant"]);
   });
 });

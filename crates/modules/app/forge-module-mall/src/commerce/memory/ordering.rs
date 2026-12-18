@@ -19,7 +19,8 @@ impl OrderingStore for MemoryCommerceStore {
         if request.items.is_empty() {
             return Err(CommerceError::Invalid("checkout has no items".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let existing: Vec<OrderView> = state
             .orders
             .values()
@@ -452,7 +453,8 @@ impl OrderingStore for MemoryCommerceStore {
         Ok(created)
     }
     async fn list_orders(&self, filter: OrderFilter) -> CommerceResult<Vec<OrderView>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut out: Vec<OrderView> = state
             .orders
             .values()
@@ -505,16 +507,18 @@ impl OrderingStore for MemoryCommerceStore {
         Ok(self.list_orders(filter).await?.len() as u64)
     }
     async fn get_order(&self, order_id: &str) -> CommerceResult<Option<OrderView>> {
-        Ok(self
-            .state
+        let state_handle = self.scope_state();
+        let found = state_handle
             .lock()
             .expect("commerce")
             .orders
             .get(order_id)
-            .cloned())
+            .cloned();
+        Ok(found)
     }
     async fn mark_paid(&self, paid: PaidOrder) -> CommerceResult<OrderView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let merchant_bps = {
             let order = state
                 .orders
@@ -687,7 +691,8 @@ impl OrderingStore for MemoryCommerceStore {
                 "carrier and tracking_no required".into(),
             ));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         {
             let order = state
                 .orders
@@ -747,7 +752,8 @@ impl OrderingStore for MemoryCommerceStore {
         order_view(&state, &ship.order_id)
     }
     async fn deliver_order(&self, order_id: &str, actor: &str) -> CommerceResult<OrderView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         {
             let order = state.orders.get(order_id).ok_or(CommerceError::NotFound)?;
             if !rules::can_deliver(&order.order.status) {
@@ -782,7 +788,8 @@ impl OrderingStore for MemoryCommerceStore {
         actor: &str,
         note: Option<&str>,
     ) -> CommerceResult<OrderView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let items = {
             let order = state.orders.get(order_id).ok_or(CommerceError::NotFound)?;
             if !rules::can_cancel(&order.order.status) {
@@ -855,7 +862,8 @@ impl OrderingStore for MemoryCommerceStore {
     }
     async fn expire_pending_orders(&self, before_unix_ms: u64) -> CommerceResult<usize> {
         let ids: Vec<String> = {
-            let state = self.state.lock().expect("commerce");
+            let state_handle = self.scope_state();
+            let state = state_handle.lock().expect("commerce");
             state
                 .orders
                 .values()
@@ -880,7 +888,8 @@ impl OrderingStore for MemoryCommerceStore {
         Ok(expired)
     }
     async fn list_shipment_events(&self, order_id: &str) -> CommerceResult<Vec<ShipmentEvent>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let order = state.orders.get(order_id).ok_or(CommerceError::NotFound)?;
         let shipment_ids: std::collections::BTreeSet<&str> = order
             .shipments
@@ -907,7 +916,8 @@ impl OrderingStore for MemoryCommerceStore {
         if status.trim().is_empty() {
             return Err(CommerceError::Invalid("shipment status required".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let shipment_id = state
             .orders
             .get(order_id)

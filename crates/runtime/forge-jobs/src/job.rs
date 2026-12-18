@@ -105,6 +105,8 @@ pub struct JobInvokeContext<'a> {
     pub payload: Value,
     /// Trusted tenant of the dequeued envelope.
     pub tenant: forge_contracts::capability::TenantScope,
+    /// Trusted TenantProduct binding of the dequeued envelope, if any.
+    pub tenant_product_id: Option<String>,
 }
 
 pub type JobFuture<'a> = Pin<Box<dyn Future<Output = JobResult<Value>> + Send + 'a>>;

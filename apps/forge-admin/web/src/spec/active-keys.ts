@@ -1,7 +1,7 @@
 /**
  * GENERATED FILE — do not edit by hand.
  * Source: apps/forge-admin/web/src/spec/admin-schema.json
- * SHA-256: 54ce2ff5695c2ca9b76e554575f6509eda1965962ab9bc30af01fd002e183214
+ * SHA-256: a8319b5c8bb0322e1d2883526f9da06ff452788accaf661bbbfd3f1358f54652
  *
  * Component keys this SKU binary activates. bundled-pages.ts imports only
  * these pages' meta modules; inactive pages stay out of the dependency graph.
@@ -27,6 +27,7 @@ export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
   "ops.jobs",
   "ops.kb",
   "ops.mcp",
+  "ops.messaging.business",
   "ops.messaging.campaigns",
   "ops.messaging.deliveries",
   "ops.messaging.inbox",
@@ -34,6 +35,7 @@ export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
   "ops.messaging.templates",
   "ops.runs",
   "profile",
+  "settings.deployment",
   "settings.general",
   "system.apps",
   "system.depts",
@@ -48,6 +50,7 @@ export const ACTIVE_COMPONENT_KEYS: readonly string[] = [
   "system.infra.ai.usage",
   "system.infra.channels",
   "system.infra.mail",
+  "system.infra.messaging_business",
   "system.infra.payment",
   "system.infra.payment.operations",
   "system.infra.sms",

@@ -213,16 +213,8 @@ pub(super) async fn mfa_challenge(
         .ok_or(WebError::Unauthorized("user missing".into()))?;
     let now = unix_now();
     let tenant = binding_from_pending(&ticket);
-    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
-    let product_catalog = products.snapshot();
-    let product_id = super::apps::resolve_login_product_binding(
-        catalog.as_ref(),
-        product_catalog.as_ref(),
-        &user,
-        &tenant,
-    )
-    .await?
-    .product_id;
+    super::auth::ensure_control_shell_available(&tenant)?;
+    let _ = products;
     let tenant_permissions = match (&tenant, user.is_super_admin) {
         (_, true) => user.permissions.clone(),
         (forge_auth::TenantBinding::Tenant { tenant_id }, false) => catalog
@@ -234,24 +226,27 @@ pub(super) async fn mfa_challenge(
             .unwrap_or_else(|| user.permissions.clone()),
         _ => user.permissions.clone(),
     };
-    let session = SessionRecord {
-        session_id: new_session_id(),
-        user_id: user.id.clone(),
-        permissions: tenant_permissions.clone(),
-        perm_version: user.perm_version,
-        entry_id: Some("admin".into()),
-        created_at_unix: now,
-        expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
+    // MFA completion lands control / tenant_base; product entry is a later switch.
+    let session = SessionRecord::build(
+        new_session_id(),
+        user.id.clone(),
+        tenant_permissions.clone(),
+        user.perm_version,
+        Some("admin".into()),
+        now,
+        expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
         tenant,
-        product_id,
-    };
+        None,
+    )
+    .map_err(WebError::BadRequest)?
+    .with_mfa_verified(true);
     sessions
         .create(session.clone())
         .await
         .map_err(WebError::from)?;
     session_response(
-        &session.session_id,
-        session.expires_at_unix,
+        &session,
+        &user,
         cookie.0,
         return_session_token(&headers),
     )
@@ -299,22 +294,46 @@ fn binding_from_pending(
 }
 
 fn session_response(
-    session_id: &str,
-    expires_at: Option<u64>,
+    session: &SessionRecord,
+    user: &forge_auth::UserAccount,
     secure: bool,
     include_token: bool,
 ) -> Result<Response, WebError> {
-    let max_age = expires_at
+    let max_age = session
+        .expires_at_unix
         .map(|exp| exp.saturating_sub(forge_auth::unix_now()))
         .unwrap_or(60 * 60 * 12);
-    let mut body = json!({ "expires_at": expires_at });
+    let mut body = json!({
+        "expires_at": session.expires_at_unix,
+        "tenant_binding": match &session.tenant {
+            forge_auth::TenantBinding::Global => json!({ "kind": "global" }),
+            forge_auth::TenantBinding::Tenant { tenant_id } => json!({
+                "kind": "tenant",
+                "tenant_id": tenant_id,
+            }),
+        },
+        "products": [],
+        "product_selection_required": false,
+    });
+    if let Some(obj) = body.as_object_mut() {
+        if let Some(shell) = super::auth::session_shell_fields(
+            session,
+            super::auth::must_change_password(user),
+        )
+        .as_object()
+        {
+            for (key, value) in shell {
+                obj.insert(key.clone(), value.clone());
+            }
+        }
+    }
     if include_token {
-        body["token"] = json!(session_id);
+        body["token"] = json!(session.session_id);
     }
     json_response_with_cookie(
         StatusCode::OK,
         &body,
-        set_session_cookie(session_id, max_age, secure),
+        set_session_cookie(&session.session_id, max_age, secure),
     )
 }
 
@@ -582,16 +601,8 @@ pub(super) async fn webauthn_assert_finish(
         .ok_or(WebError::Unauthorized("user missing".into()))?;
     let now = unix_now();
     let tenant = binding_from_pending(&ticket);
-    products.ensure_fresh(std::time::Duration::from_secs(5)).await.map_err(WebError::Internal)?;
-    let product_catalog = products.snapshot();
-    let product_id = super::apps::resolve_login_product_binding(
-        catalog.as_ref(),
-        product_catalog.as_ref(),
-        &user,
-        &tenant,
-    )
-    .await?
-    .product_id;
+    super::auth::ensure_control_shell_available(&tenant)?;
+    let _ = products;
     let tenant_permissions = match (&tenant, user.is_super_admin) {
         (_, true) => user.permissions.clone(),
         (forge_auth::TenantBinding::Tenant { tenant_id }, false) => catalog
@@ -603,24 +614,26 @@ pub(super) async fn webauthn_assert_finish(
             .unwrap_or_else(|| user.permissions.clone()),
         _ => user.permissions.clone(),
     };
-    let session = SessionRecord {
-        session_id: new_session_id(),
-        user_id: user.id.clone(),
-        permissions: tenant_permissions.clone(),
-        perm_version: user.perm_version,
-        entry_id: Some("admin".into()),
-        created_at_unix: now,
-        expires_at_unix: expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
+    let session = SessionRecord::build(
+        new_session_id(),
+        user.id.clone(),
+        tenant_permissions.clone(),
+        user.perm_version,
+        Some("admin".into()),
+        now,
+        expiry_from_ttl(Some(DEFAULT_SESSION_TTL), now),
         tenant,
-        product_id,
-    };
+        None,
+    )
+    .map_err(WebError::BadRequest)?
+    .with_mfa_verified(true);
     sessions
         .create(session.clone())
         .await
         .map_err(WebError::from)?;
     session_response(
-        &session.session_id,
-        session.expires_at_unix,
+        &session,
+        &user,
         cookie.0,
         return_session_token(&headers),
     )
@@ -695,6 +708,7 @@ mod webauthn_assert_tests {
 
             tenant: forge_auth::TenantBinding::single_default(),
             product_id: None,
+            effective_permissions: None,
         };
         let err = match webauthn_register_soft(user, State(wa), State(store)).await {
             Ok(_) => panic!("must forbid"),
@@ -743,7 +757,6 @@ mod webauthn_assert_tests {
                 id: "default-platform".into(),
                 scope: RoleScope::Tenant,
                 tenant_id: Some("default".into()),
-                product_id: Some("platform.console".into()),
                 name: "default-platform".into(),
                 ..Default::default()
             })
@@ -768,7 +781,7 @@ mod webauthn_assert_tests {
                     created_at: 0,
                     updated_at: 0,
                 },
-                vec!["platform.console".into()],
+                vec!["commerce.suite".into()],
             )
             .await
             .expect("tenant products");
@@ -864,7 +877,7 @@ mod webauthn_assert_tests {
                 crate::product_catalog::ProductRegistry::from_catalog(
                     crate::product_catalog::ProductCatalog::build(
                         vec![crate::product_catalog::Product {
-                            id: "platform.console".into(),
+                            id: "commerce.suite".into(),
                             title: "Platform".into(),
                             apps: vec![crate::PLATFORM_APP_KEY.into()],
                             ..Default::default()
@@ -896,6 +909,11 @@ mod webauthn_assert_tests {
         assert!(resp.headers().contains_key(http::header::SET_COOKIE));
         let body = body_json(resp).await;
         assert!(body["token"].as_str().is_some());
+        assert_eq!(body["scope"], "tenant_base");
+        assert_eq!(body["identity_domain"], "tenant");
+        assert!(body["product_id"].is_null());
+        assert_eq!(body["product_selection_required"], false);
+        assert_eq!(body["must_change_password"], false);
 
         let updated = WebAuthnCredStore::get(store.as_ref(), &cred.id)
             .await

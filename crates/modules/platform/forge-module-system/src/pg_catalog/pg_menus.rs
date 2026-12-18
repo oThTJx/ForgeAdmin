@@ -40,16 +40,16 @@ impl MenuStore for PgCatalog {
                     (id, parent_id, title, title_i18n, menu_type, path, component_key, permission,
                      icon, redirect, active_path, link_url, iframe, enabled, visible, keep_alive,
                      fixed_tab, hide_tab, always_show, badge_dot, badge_text, query_params,
-                     description, sort, owner_id, admin_edited)
+                     description, sort, owner_id, surface, admin_edited)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
-                         $20,$21,$22,$23,$24,$25,TRUE)
+                         $20,$21,$22,$23,$24,$25,$26,TRUE)
                  ON CONFLICT (id) DO UPDATE SET
                     parent_id=$2, title=$3, title_i18n=$4, menu_type=$5, path=$6,
                     component_key=$7, permission=$8, icon=$9, redirect=$10, active_path=$11,
                     link_url=$12, iframe=$13, enabled=$14, visible=$15, keep_alive=$16,
                     fixed_tab=$17, hide_tab=$18, always_show=$19, badge_dot=$20,
                     badge_text=$21, query_params=$22, description=$23, sort=$24,
-                    admin_edited=TRUE",
+                    surface=$26, admin_edited=TRUE",
             )
             .bind(&menu.id)
             .bind(&menu.parent_id)
@@ -76,6 +76,7 @@ impl MenuStore for PgCatalog {
             .bind(&menu.description)
             .bind(menu.sort)
             .bind(&owner_id)
+            .bind(menu.surface.as_str())
             .execute(&mut *tx)
             .await
             .map_err(map)?;
@@ -114,16 +115,16 @@ impl MenuStore for PgCatalog {
                     (id, parent_id, title, title_i18n, menu_type, path, component_key, permission,
                      icon, redirect, active_path, link_url, iframe, enabled, visible, keep_alive,
                      fixed_tab, hide_tab, always_show, badge_dot, badge_text, query_params,
-                     description, sort, owner_id, admin_edited)
+                     description, sort, owner_id, surface, admin_edited)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
-                         $20,$21,$22,$23,$24,$25,FALSE)
+                         $20,$21,$22,$23,$24,$25,$26,FALSE)
                  ON CONFLICT (id) DO UPDATE SET
                     parent_id=$2, title=$3, title_i18n=$4, menu_type=$5, path=$6,
                     component_key=$7, permission=$8, icon=$9, redirect=$10, active_path=$11,
                     link_url=$12, iframe=$13, enabled=$14, visible=$15, keep_alive=$16,
                     fixed_tab=$17, hide_tab=$18, always_show=$19, badge_dot=$20,
                     badge_text=$21, query_params=$22, description=$23, sort=$24,
-                    owner_id=$25, admin_edited=FALSE
+                    owner_id=$25, surface=$26, admin_edited=FALSE
                  WHERE forge_menus.owner_id = EXCLUDED.owner_id
                    AND forge_menus.admin_edited = FALSE",
             )
@@ -152,6 +153,7 @@ impl MenuStore for PgCatalog {
             .bind(&menu.description)
             .bind(menu.sort)
             .bind(&menu.owner_id)
+            .bind(menu.surface.as_str())
             .execute(self.db.pool())
             .await
             .map_err(map)?;
@@ -214,16 +216,16 @@ impl MenuStore for PgCatalog {
                         (id, parent_id, title, title_i18n, menu_type, path, component_key, permission,
                          icon, redirect, active_path, link_url, iframe, enabled, visible, keep_alive,
                          fixed_tab, hide_tab, always_show, badge_dot, badge_text, query_params,
-                         description, sort, owner_id, admin_edited)
+                         description, sort, owner_id, surface, admin_edited)
                      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
-                             $20,$21,$22,$23,$24,$25,FALSE)
+                             $20,$21,$22,$23,$24,$25,$26,FALSE)
                      ON CONFLICT (id) DO UPDATE SET
                         parent_id=$2, title=$3, title_i18n=$4, menu_type=$5, path=$6,
                         component_key=$7, permission=$8, icon=$9, redirect=$10, active_path=$11,
                         link_url=$12, iframe=$13, enabled=$14, visible=$15, keep_alive=$16,
                         fixed_tab=$17, hide_tab=$18, always_show=$19, badge_dot=$20,
                         badge_text=$21, query_params=$22, description=$23, sort=$24,
-                        owner_id=$25, admin_edited=FALSE
+                        owner_id=$25, surface=$26, admin_edited=FALSE
                      WHERE forge_menus.owner_id = EXCLUDED.owner_id
                        AND forge_menus.admin_edited = FALSE",
                 )
@@ -252,6 +254,7 @@ impl MenuStore for PgCatalog {
                 .bind(&menu.description)
                 .bind(menu.sort)
                 .bind(&menu.owner_id)
+                .bind(menu.surface.as_str())
                 .execute(&mut *tx)
                 .await
                 .map_err(map)?;

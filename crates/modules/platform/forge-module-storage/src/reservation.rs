@@ -11,7 +11,9 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::policy::{resolve_upload_policy, EffectiveUploadPolicy};
-use crate::store::{FileUploadIntent, StorageState, UploadDelivery, UploadIntentPhase};
+use crate::store::{
+    FileDataScope, FileUploadIntent, StorageState, UploadDelivery, UploadIntentPhase,
+};
 use crate::FileFormat;
 
 #[derive(Debug, Clone)]
@@ -75,6 +77,7 @@ impl StorageState {
     pub async fn reserve_upload(
         &self,
         owner: &str,
+        data_scope: FileDataScope,
         tenant: &str,
         policy_key: &str,
         input: UploadIntentInput,
@@ -117,9 +120,13 @@ impl StorageState {
             .active()
             .map_err(|error| UploadReservationError::Internal(error.to_string()))?;
         let intent_id = Uuid::new_v4().to_string();
-        // ADR-031 §8: object keys are tenant-prefixed so a leaked key cannot
-        // address another tenant's object even with a stale signed URL.
-        let key = ObjectKey::generate(&format!("tenant/{tenant}/uploads"), &extension);
+        // ADR-031 §8: object keys are scope-prefixed so a leaked key cannot
+        // address another domain's object even with a stale signed URL.
+        let prefix = match data_scope {
+            FileDataScope::Deployment => "deployment/uploads".to_string(),
+            FileDataScope::Tenant => format!("tenant/{tenant}/uploads"),
+        };
+        let key = ObjectKey::generate(&prefix, &extension);
         let object_key = key.as_str().to_string();
         let expires_at_unix = forge_auth::unix_now().saturating_add(policy.upload_intent_ttl_secs);
         let policy_digest = policy
@@ -176,7 +183,11 @@ impl StorageState {
             expected_size: input.expected_size,
             expected_sha256,
             uploaded_by: owner.to_string(),
-            tenant_id: tenant.to_string(),
+            data_scope,
+            tenant_id: match data_scope {
+                FileDataScope::Deployment => String::new(),
+                FileDataScope::Tenant => tenant.to_string(),
+            },
             delivery,
             file_id: None,
             storage_provider: active.backend.provider.clone(),

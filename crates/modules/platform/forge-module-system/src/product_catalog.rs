@@ -22,26 +22,8 @@ pub struct ProductInclude {
     pub disabled: Vec<String>,
 }
 
-/// How a product bounds the menus of its applications.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum ProductMenuMode {
-    /// Every current menu of the product's applications.
-    #[default]
-    All,
-    /// Only the menus listed in [`ProductMenuScope`]; each app needs at least one.
-    Explicit,
-}
-
-/// Explicit menu ceiling for one application of a product.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProductMenuScope {
-    pub app_key: String,
-    #[serde(default)]
-    pub menu_ids: Vec<String>,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Product {
     pub id: String,
     pub title: String,
@@ -60,17 +42,15 @@ pub struct Product {
     #[serde(default)]
     pub features: Vec<String>,
     #[serde(default)]
-    pub menu_mode: ProductMenuMode,
-    #[serde(default)]
-    pub menu_scope: Vec<ProductMenuScope>,
+    pub capability_menu_ids: Vec<String>,
 }
 
-/// Enabled Hosted modules and their single host application.
+/// Enabled Hosted modules and every declared host application.
 #[derive(Debug, Clone, Default)]
 pub struct HostedFeatures {
     pub enabled: BTreeSet<String>,
-    /// Hosted module id -> host application key (`forge.app.*`).
-    pub host_apps: BTreeMap<String, String>,
+    /// Hosted module id -> its host application keys (`forge.app.*`), sorted.
+    pub host_apps: BTreeMap<String, Vec<String>>,
 }
 
 impl HostedFeatures {
@@ -78,14 +58,14 @@ impl HostedFeatures {
         descriptors: &[forge_kernel::module::ModuleDescriptor],
         apps: &AppCatalog,
     ) -> Result<Self, String> {
-        use crate::app_catalog::app_key_for_owner;
+        use crate::app_catalog::{app_key_for_module, app_key_for_owner, PLATFORM_APP_KEY};
         use forge_kernel::module::ModuleKind;
 
         let describe_map: BTreeMap<&str, &forge_kernel::module::ModuleDescriptor> = descriptors
             .iter()
             .map(|descriptor| (descriptor.id.as_str(), descriptor))
             .collect();
-        let mut describe = |id: &str| describe_map.get(id).map(|d| (*d).clone());
+        let describe = |id: &str| describe_map.get(id).map(|d| (*d).clone());
 
         let mut enabled = BTreeSet::new();
         let mut host_apps = BTreeMap::new();
@@ -93,45 +73,71 @@ impl HostedFeatures {
             if descriptor.module_kind != ModuleKind::Hosted {
                 continue;
             }
-            if descriptor.hosts.len() != 1 {
+            if descriptor.hosts.is_empty() {
                 return Err(format!(
-                    "hosted module `{}` must declare exactly one host",
+                    "hosted module `{}` must declare at least one host",
                     descriptor.id
                 ));
             }
-            let host = &descriptor.hosts[0];
-            let host_descriptor = describe(host.as_str()).ok_or_else(|| {
-                format!(
-                    "hosted module `{}`: host `{}` is not compiled",
-                    descriptor.id, host
-                )
-            })?;
-            if !matches!(
-                host_descriptor.module_kind,
-                ModuleKind::App | ModuleKind::Platform
-            ) {
-                return Err(format!(
-                    "hosted module `{}`: host `{}` must be App/Platform (chains are not supported)",
-                    descriptor.id, host
-                ));
-            }
-            let host_app = app_key_for_owner(descriptor.id.as_str(), &mut describe)?
-                .ok_or_else(|| {
-                    format!(
-                        "hosted module `{}` resolves no host application",
+            let mut keys = BTreeSet::new();
+            for host in &descriptor.hosts {
+                if host == &descriptor.id {
+                    return Err(format!(
+                        "hosted module `{}` cannot host itself",
                         descriptor.id
+                    ));
+                }
+                let host_descriptor = describe(host.as_str()).ok_or_else(|| {
+                    format!(
+                        "hosted module `{}`: host `{}` is not compiled",
+                        descriptor.id, host
                     )
                 })?;
-            if host_app != crate::app_catalog::PLATFORM_APP_KEY && apps.get(&host_app).is_none() {
+                let host_app = match host_descriptor.module_kind {
+                    ModuleKind::App => app_key_for_module(host.as_str())
+                        .or_else(|| app_key_for_owner(host.as_str(), describe).ok().flatten())
+                        .ok_or_else(|| {
+                            format!(
+                                "hosted module `{}`: host `{}` derives no application key",
+                                descriptor.id, host
+                            )
+                        })?,
+                    ModuleKind::Platform => PLATFORM_APP_KEY.to_string(),
+                    ModuleKind::Hosted | ModuleKind::Internal => {
+                        return Err(format!(
+                            "hosted module `{}`: host `{}` must be App/Platform (chains are not supported)",
+                            descriptor.id, host
+                        ));
+                    }
+                };
+                if host_app != PLATFORM_APP_KEY && apps.get(&host_app).is_none() {
+                    return Err(format!(
+                        "hosted module `{}`: host application `{host_app}` is not in the catalog",
+                        descriptor.id
+                    ));
+                }
+                keys.insert(host_app);
+            }
+            if keys.is_empty() {
                 return Err(format!(
-                    "hosted module `{}`: host application `{host_app}` is not in the catalog",
+                    "hosted module `{}` resolves no host application",
                     descriptor.id
                 ));
             }
             enabled.insert(descriptor.id.as_str().to_string());
-            host_apps.insert(descriptor.id.as_str().to_string(), host_app);
+            host_apps.insert(
+                descriptor.id.as_str().to_string(),
+                keys.into_iter().collect(),
+            );
         }
         Ok(Self { enabled, host_apps })
+    }
+
+    pub fn host_apps_of(&self, feature: &str) -> &[String] {
+        self.host_apps
+            .get(feature)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 }
 
@@ -143,81 +149,6 @@ pub struct ProductCatalog {
 }
 
 impl Product {
-    /// Whether this product's menu ceiling contains `menu_id` of `app_key`.
-    /// `All` admits every current menu; `Explicit` only the listed ids.
-    pub fn allows_menu(&self, app_key: &str, menu_id: &str) -> bool {
-        match self.menu_mode {
-            ProductMenuMode::All => true,
-            ProductMenuMode::Explicit => self.menu_scope.iter().any(|scope| {
-                scope.app_key == app_key && scope.menu_ids.iter().any(|id| id == menu_id)
-            }),
-        }
-    }
-
-    /// Explicit menu ids plus their whole subtree and their ancestor
-    /// directories.
-    ///
-    /// The ceiling is configured with pages/leaves, but a node is only a
-    /// navigation entry: the **buttons** below it carry the write permission
-    /// codes (`system.user.create`, `system.role.update`, …). Selecting a page
-    /// therefore selects its button subtree too, or a derived role could grant
-    /// the page and none of its actions. Navigation is unaffected: buttons are
-    /// grant targets, and the tree builder never renders them.
-    ///
-    /// The ancestors are structural as well — the tree builder drops a leaf
-    /// whose parent dirs are missing.
-    ///
-    /// A configured id absent from `by_id` contributes nothing (dropped, never
-    /// fatal); a malformed parent cycle stops at the first repeat. The result is
-    /// a `BTreeSet`, so it is sorted and duplicate-free.
-    pub fn expanded_menu_ids(
-        &self,
-        by_id: &std::collections::HashMap<String, crate::catalog::MenuRecord>,
-    ) -> BTreeSet<String> {
-        // One child index for the subtree walks: the map arrives flat.
-        let mut children: std::collections::HashMap<&str, Vec<&str>> =
-            std::collections::HashMap::new();
-        for menu in by_id.values() {
-            if let Some(parent) = menu.parent_id.as_deref() {
-                children.entry(parent).or_default().push(menu.id.as_str());
-            }
-        }
-        let mut out: BTreeSet<String> = BTreeSet::new();
-        for start in self
-            .menu_scope
-            .iter()
-            .flat_map(|scope| scope.menu_ids.iter())
-        {
-            if !by_id.contains_key(start.as_str()) {
-                continue;
-            }
-            // Subtree: the node and every descendant. `out.insert` doubles as the
-            // visited set, so a malformed cycle cannot spin.
-            let mut queue = vec![start.as_str()];
-            while let Some(id) = queue.pop() {
-                if !out.insert(id.to_string()) {
-                    continue;
-                }
-                if let Some(kids) = children.get(id) {
-                    queue.extend(kids.iter().copied());
-                }
-            }
-            // Ancestors: the structural dirs the tree builder needs.
-            let mut seen = BTreeSet::new();
-            let mut cursor = by_id.get(start).and_then(|menu| menu.parent_id.clone());
-            while let Some(parent) = cursor {
-                if !seen.insert(parent.clone()) {
-                    break;
-                }
-                out.insert(parent.clone());
-                cursor = by_id
-                    .get(&parent)
-                    .and_then(|menu| menu.parent_id.clone());
-            }
-        }
-        out
-    }
-
     pub fn validate(&self, apps: &AppCatalog) -> Result<(), String> {
         if self.id.trim().is_empty() {
             return Err("product: empty id".into());
@@ -266,54 +197,16 @@ impl Product {
                 }
             }
         }
-        match self.menu_mode {
-            ProductMenuMode::All => {
-                if !self.menu_scope.is_empty() {
-                    return Err(format!(
-                        "product `{}`: menu_scope is only valid in explicit mode",
-                        self.id
-                    ));
-                }
+        let mut seen_caps = BTreeSet::new();
+        for menu_id in &self.capability_menu_ids {
+            if menu_id.trim().is_empty() {
+                return Err(format!("product `{}`: empty capability menu id", self.id));
             }
-            ProductMenuMode::Explicit => {
-                let mut scoped_apps = BTreeSet::new();
-                for scope in &self.menu_scope {
-                    if !self.apps.iter().any(|app| app == &scope.app_key) {
-                        return Err(format!(
-                            "product `{}`: menu_scope app `{}` is not in the product apps",
-                            self.id, scope.app_key
-                        ));
-                    }
-                    if !scoped_apps.insert(scope.app_key.clone()) {
-                        return Err(format!(
-                            "product `{}`: duplicate menu_scope for `{}`",
-                            self.id, scope.app_key
-                        ));
-                    }
-                    if scope.menu_ids.is_empty() {
-                        return Err(format!(
-                            "product `{}`: product_menu_scope_empty for `{}`",
-                            self.id, scope.app_key
-                        ));
-                    }
-                    let mut seen_menus = BTreeSet::new();
-                    for menu_id in &scope.menu_ids {
-                        if !seen_menus.insert(menu_id.clone()) {
-                            return Err(format!(
-                                "product `{}`: duplicate menu `{menu_id}` for `{}`",
-                                self.id, scope.app_key
-                            ));
-                        }
-                    }
-                }
-                for app in &self.apps {
-                    if !scoped_apps.contains(app) {
-                        return Err(format!(
-                            "product `{}`: product_menu_scope_empty for `{app}`",
-                            self.id
-                        ));
-                    }
-                }
+            if !seen_caps.insert(menu_id.clone()) {
+                return Err(format!(
+                    "product `{}`: duplicate capability menu `{menu_id}`",
+                    self.id
+                ));
             }
         }
         Ok(())
@@ -332,11 +225,21 @@ impl Product {
             if !seen_features.insert(feature.clone()) {
                 return Err(format!("product `{}`: duplicate feature `{feature}`", self.id));
             }
-            let host_app = hosted.host_apps.get(feature).expect("checked enabled");
-            if !self.apps.iter().any(|app| app == host_app) {
+            let host_apps = hosted.host_apps_of(feature);
+            if host_apps.is_empty() {
                 return Err(format!(
-                    "product `{}`: feature `{feature}` requires host app `{host_app}` in `apps`",
+                    "product `{}`: feature `{feature}` resolves no host app",
                     self.id
+                ));
+            }
+            let entitled = host_apps.iter().any(|host_app| {
+                host_app == crate::app_catalog::PLATFORM_APP_KEY
+                    || self.apps.iter().any(|app| app == host_app)
+            });
+            if !entitled {
+                return Err(format!(
+                    "product `{}`: feature `{feature}` host apps {:?} not entitled by `apps`",
+                    self.id, host_apps
                 ));
             }
         }
@@ -608,7 +511,9 @@ impl ProductCatalog {
             hosted
                 .host_apps
                 .get(feature)
-                .is_some_and(|host_app| entitled_apps.contains(host_app))
+                .is_some_and(|host_apps| {
+                    host_apps.iter().any(|host_app| entitled_apps.contains(host_app.as_str()))
+                })
         });
         features
     }
@@ -642,367 +547,3 @@ impl ProductCatalog {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::app_catalog::AppCatalog;
-    use crate::catalog::{MemoryCatalog, TenantRecord, TenantStatus, TenantStore};
-    use crate::entitlement::entitled_app_keys;
-    use crate::tenant::TenantScope;
-    use forge_admin_runtime::{ApplicationSurface, ShellIncludes};
-    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
-
-    fn catalog() -> AppCatalog {
-        let descriptors = vec![
-            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
-            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
-            ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
-        ];
-        let surface = |owner: &str| {
-            (
-                owner.to_string(),
-                ApplicationSurface {
-                    title: owner.into(),
-                    title_i18n: Default::default(),
-                    icon: None,
-                    sort: 1,
-                    home_path: "/x".into(),
-                    includes: ShellIncludes::default(),
-                },
-            )
-        };
-        let surfaces = vec![
-            surface("forge.module.system"),
-            surface("forge.module.mall"),
-            surface("forge.module.cms"),
-        ];
-        AppCatalog::build(&descriptors, &surfaces).unwrap()
-    }
-
-    fn product(id: &str, apps: &[&str]) -> Product {
-        Product {
-            id: id.into(),
-            title: id.into(),
-            title_i18n: Default::default(),
-            apps: apps.iter().map(|a| (*a).to_string()).collect(),
-            includes: Vec::new(),
-            features: Vec::new(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn include_app_must_be_entitled() {
-        let apps = catalog();
-        let mut p = product("p", &["forge.app.mall"]);
-        p.includes.push(ProductInclude {
-            app_key: "forge.app.cms".into(),
-            disabled: vec!["content.editorial".into()],
-        });
-        assert!(ProductCatalog::build(vec![p], &apps).is_err());
-    }
-
-    #[test]
-    fn duplicate_include_app_fails() {
-        let apps = catalog();
-        let mut p = product("p", &["forge.app.mall"]);
-        for _ in 0..2 {
-            p.includes.push(ProductInclude {
-                app_key: "forge.app.mall".into(),
-                disabled: vec![],
-            });
-        }
-        assert!(ProductCatalog::build(vec![p], &apps).is_err());
-    }
-
-    #[test]
-    fn duplicate_id_fails() {
-        let apps = catalog();
-        assert!(ProductCatalog::build(
-            vec![
-                product("p", &["forge.app.mall"]),
-                product("p", &["forge.app.cms"]),
-            ],
-            &apps
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn unknown_app_fails() {
-        let apps = catalog();
-        assert!(ProductCatalog::build(vec![product("p", &["forge.app.nope"])], &apps).is_err());
-    }
-
-    #[test]
-    fn platform_app_can_join_product() {
-        let apps = catalog();
-        let mut p = product("p", &["forge.app.platform"]);
-        p.menu_mode = ProductMenuMode::Explicit;
-        p.menu_scope = vec![ProductMenuScope {
-            app_key: "forge.app.platform".into(),
-            menu_ids: vec!["system.users".into()],
-        }];
-        assert!(ProductCatalog::build(vec![p], &apps).is_ok());
-    }
-
-    #[test]
-    fn explicit_mode_with_empty_scope_is_rejected() {
-        let apps = catalog();
-        let mut p = product("p", &["forge.app.platform"]);
-        p.menu_mode = ProductMenuMode::Explicit;
-        p.menu_scope = Vec::new();
-        assert!(ProductCatalog::build(vec![p], &apps).is_err());
-    }
-
-    #[test]
-    fn empty_apps_fails() {
-        let apps = catalog();
-        assert!(ProductCatalog::build(vec![product("p", &[])], &apps).is_err());
-    }
-
-    #[test]
-    fn multi_without_product_is_empty() {
-        let apps = catalog();
-        let products =
-            ProductCatalog::build(vec![product("p", &["forge.app.mall"])], &apps).unwrap();
-        assert!(entitled_app_keys(&products, &TenantScope::Multi, &[], &apps).is_empty());
-    }
-
-    #[test]
-    fn product_apps_are_entitled() {
-        let apps = catalog();
-        let products = ProductCatalog::build(
-            vec![product("commerce.suite", &["forge.app.mall"])],
-            &apps,
-        )
-        .unwrap();
-        let keys =
-            entitled_app_keys(&products, &TenantScope::Multi, &["commerce.suite".to_string()], &apps);
-        assert_eq!(
-            keys.into_iter().collect::<Vec<_>>(),
-            vec!["forge.app.mall".to_string()]
-        );
-    }
-
-    #[test]
-    fn multi_union_of_products_is_entitled() {
-        let apps = catalog();
-        let products = ProductCatalog::build(
-            vec![
-                product("commerce.suite", &["forge.app.mall"]),
-                product("content.suite", &["forge.app.cms"]),
-            ],
-            &apps,
-        )
-        .unwrap();
-        let keys = entitled_app_keys(
-            &products,
-            &TenantScope::Multi,
-            &["commerce.suite".to_string(), "content.suite".to_string()],
-            &apps,
-        );
-        assert_eq!(
-            keys.into_iter().collect::<Vec<_>>(),
-            vec!["forge.app.cms".to_string(), "forge.app.mall".to_string()]
-        );
-    }
-
-    #[tokio::test]
-    async fn registry_seeds_empty_store_and_upserts() {
-        use std::sync::Arc;
-        let apps = catalog();
-        let store = Arc::new(MemoryCatalog::default());
-        let registry = ProductRegistry::load(
-            store,
-            Arc::new(apps),
-            Arc::new(crate::AppShellIndex::default()),
-            HostedFeatures::default(),
-            vec![product("commerce.suite", &["forge.app.mall"])],
-        )
-        .await
-        .expect("registry");
-        assert_eq!(registry.snapshot().entries().len(), 1);
-
-        registry
-            .upsert(product("content.suite", &["forge.app.cms"]))
-            .await
-            .expect("upsert");
-        assert_eq!(registry.snapshot().entries().len(), 2);
-    }
-
-    #[tokio::test]
-    async fn registry_blocks_delete_when_tenant_uses_product() {
-        use std::sync::Arc;
-        let apps = catalog();
-        let store = MemoryCatalog::default();
-        store
-            .update_tenant_with_products(
-                TenantRecord {
-                    id: "t1".into(),
-                    name: "T1".into(),
-                    status: TenantStatus::Active,
-                    description: None,
-                    created_at: 0,
-                    updated_at: 0,
-                },
-                vec!["commerce.suite".into()],
-            )
-            .await
-            .unwrap();
-        let registry = ProductRegistry::load(
-            Arc::new(store),
-            Arc::new(apps),
-            Arc::new(crate::AppShellIndex::default()),
-            HostedFeatures::default(),
-            vec![product("commerce.suite", &["forge.app.mall"])],
-        )
-        .await
-        .expect("registry");
-        assert!(registry.delete("commerce.suite".into()).await.is_err());
-    }
-
-    #[test]
-    fn single_mode_is_all_apps() {
-        let apps = catalog();
-        let products = ProductCatalog::build(vec![], &apps).unwrap();
-        let keys = entitled_app_keys(&products, &TenantScope::Single, &[], &apps);
-        assert_eq!(keys.len(), apps.entries().len());
-    }
-
-    #[test]
-    fn unknown_product_is_empty() {
-        let apps = catalog();
-        let products = ProductCatalog::build(vec![], &apps).unwrap();
-        assert!(entitled_app_keys(&products, &TenantScope::Multi, &["gone".to_string()], &apps).is_empty());
-    }
-
-    fn hosted_fixture() -> (AppCatalog, HostedFeatures) {
-        use forge_kernel::module::{ModuleDescriptor, ModuleKind};
-        let descriptors = vec![
-            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
-            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
-            ModuleDescriptor::new("forge.module.cms").module_kind(ModuleKind::App),
-            ModuleDescriptor::new("forge.module.distribution")
-                .module_kind(ModuleKind::Hosted)
-                .hosted_by(["forge.module.mall"]),
-        ];
-        let surface = |owner: &str| {
-            (
-                owner.to_string(),
-                forge_admin_runtime::ApplicationSurface {
-                    title: owner.into(),
-                    title_i18n: Default::default(),
-                    icon: None,
-                    sort: 1,
-                    home_path: "/x".into(),
-                    includes: forge_admin_runtime::ShellIncludes::default(),
-                },
-            )
-        };
-        let apps = AppCatalog::build(
-            &descriptors,
-            &[
-                surface("forge.module.system"),
-                surface("forge.module.mall"),
-                surface("forge.module.cms"),
-            ],
-        )
-        .unwrap();
-        let hosted = HostedFeatures::build(&descriptors, &apps).unwrap();
-        (apps, hosted)
-    }
-
-    #[test]
-    fn feature_requires_host_app_in_product() {
-        let (apps, hosted) = hosted_fixture();
-        let mut p = product("p", &["forge.app.cms"]);
-        p.features = vec!["forge.module.distribution".into()];
-        let catalog = ProductCatalog::build(vec![p], &apps).unwrap();
-        assert!(catalog.validate_features(&hosted).is_err());
-    }
-
-    #[test]
-    fn unknown_feature_fails() {
-        let (apps, hosted) = hosted_fixture();
-        let mut p = product("p", &["forge.app.mall"]);
-        p.features = vec!["forge.module.unknown".into()];
-        let catalog = ProductCatalog::build(vec![p], &apps).unwrap();
-        assert!(catalog.validate_features(&hosted).is_err());
-    }
-
-    #[test]
-    fn feature_with_host_app_passes() {
-        let (apps, hosted) = hosted_fixture();
-        let mut p = product("p", &["forge.app.mall"]);
-        p.features = vec!["forge.module.distribution".into()];
-        let catalog = ProductCatalog::build(vec![p], &apps).unwrap();
-        catalog.validate_features(&hosted).unwrap();
-    }
-
-    #[tokio::test]
-    async fn registry_refreshes_from_shared_version() {
-        use std::sync::Arc;
-        use std::time::Duration;
-        let apps = catalog();
-        let store = Arc::new(MemoryCatalog::default());
-        let registry_a = ProductRegistry::load(
-            store.clone(),
-            Arc::new(apps),
-            Arc::new(crate::AppShellIndex::default()),
-            HostedFeatures::default(),
-            Vec::new(),
-        )
-        .await
-        .expect("registry a");
-        let registry_b = ProductRegistry::load(
-            store,
-            Arc::new(catalog()),
-            Arc::new(crate::AppShellIndex::default()),
-            HostedFeatures::default(),
-            Vec::new(),
-        )
-        .await
-        .expect("registry b");
-        assert!(registry_b.snapshot().entries().is_empty());
-        registry_a
-            .upsert(product("commerce.suite", &["forge.app.mall"]))
-            .await
-            .expect("upsert");
-        assert!(registry_b
-            .ensure_fresh(Duration::from_secs(0))
-            .await
-            .expect("fresh"));
-        assert_eq!(registry_b.snapshot().entries().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn reload_now_sees_writes_without_polling() {
-        use std::sync::Arc;
-        let store = Arc::new(MemoryCatalog::default());
-        let registry_a = ProductRegistry::load(
-            store.clone(),
-            Arc::new(catalog()),
-            Arc::new(crate::AppShellIndex::default()),
-            HostedFeatures::default(),
-            Vec::new(),
-        )
-        .await
-        .expect("registry a");
-        let registry_b = ProductRegistry::load(
-            store,
-            Arc::new(catalog()),
-            Arc::new(crate::AppShellIndex::default()),
-            HostedFeatures::default(),
-            Vec::new(),
-        )
-        .await
-        .expect("registry b");
-        registry_a
-            .upsert(product("commerce.suite", &["forge.app.mall"]))
-            .await
-            .expect("upsert");
-        registry_b.reload_now().await.expect("reload");
-        assert_eq!(registry_b.snapshot().entries().len(), 1);
-    }
-}

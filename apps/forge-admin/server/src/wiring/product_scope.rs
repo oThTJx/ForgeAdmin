@@ -43,14 +43,14 @@ pub async fn product_scope_layer(
         return product_selection_required();
     };
     let user = forge_auth::CurrentUser::from_auth_session(&session);
+    // Control / tenant_base carry no product_id; product allowlist applies only
+    // inside the product shell. Handler domain gates still protect control APIs.
+    let Some(product_id) = user.product_id.as_deref() else {
+        return next.run(request).await;
+    };
     let tenant = match &user.tenant {
         forge_auth::TenantBinding::Tenant { tenant_id } => Some(tenant_id.as_str()),
         forge_auth::TenantBinding::Global => None,
-    };
-    // The product is the only session scope: the union of its applications'
-    // shell prefixes.
-    let Some(product_id) = user.product_id.as_deref() else {
-        return product_selection_required();
     };
     let allowed = match resolver.resolve_product_scope(tenant, product_id).await {
         Ok(Some(prefixes)) => prefixes,
@@ -100,17 +100,7 @@ mod tests {
 
     fn auth_session(product_id: Option<&str>, is_super_admin: bool) -> AuthSession {
         AuthSession {
-            session: SessionRecord {
-                session_id: "s1".into(),
-                user_id: "u1".into(),
-                permissions: vec![],
-                perm_version: 1,
-                entry_id: Some("admin".into()),
-                created_at_unix: 0,
-                expires_at_unix: None,
-                tenant: TenantBinding::tenant("default"),
-                product_id: product_id.map(str::to_string),
-            },
+            session: SessionRecord::build("s1", "u1", vec![], 1, Some("admin".into()), 0, None, TenantBinding::tenant("default"), product_id.map(str::to_string)).expect("valid session"),
             user: account(is_super_admin),
             identity: Identity::default(),
         }
@@ -177,17 +167,16 @@ mod tests {
         assert_eq!(body_code(response).await, "product_selection_required");
     }
 
-    /// Interim API Key / unbound session: AuthSession present, no product.
+    /// Control / tenant_base: AuthSession present, no product → not product-gated.
     #[tokio::test]
-    async fn unbound_session_requires_product_selection() {
+    async fn unbound_session_is_not_product_gated() {
         let response = call(
             empty_resolver(),
             "/admin/users",
             Some(auth_session(None, false)),
         )
         .await;
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        assert_eq!(body_code(response).await, "product_selection_required");
+        assert_eq!(response.status(), StatusCode::OK);
     }
 
     #[tokio::test]
@@ -228,15 +217,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn platform_admin_without_scope_binding_is_denied() {
+    async fn platform_admin_without_product_is_allowed_for_control() {
         let response = call(
             empty_resolver(),
             "/admin/users",
             Some(auth_session(None, true)),
         )
         .await;
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        assert_eq!(body_code(response).await, "product_selection_required");
+        assert_eq!(response.status(), StatusCode::OK);
     }
 
     fn view(app_key: &str, prefix: &str) -> AppShellView {

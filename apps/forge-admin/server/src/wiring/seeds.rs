@@ -1,6 +1,6 @@
 //! Product seed runner (ledger-backed).
 
-use crate::seed::{product_seed_registry, ProductSeedInput};
+use crate::seed::{product_seed_registry, BootstrapAccounts, ProductSeedInput};
 use forge_admin_runtime::MenuSeed;
 use forge_data_postgres::PgDatabase;
 use forge_module_messaging::InboxStore;
@@ -21,6 +21,7 @@ pub(crate) struct SeedRunInput<'a> {
     pub inbox: Option<Arc<dyn InboxStore>>,
     pub menus: Vec<MenuSeed>,
     pub active_owner_ids: Vec<String>,
+    pub bootstrap: BootstrapAccounts,
 }
 
 pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
@@ -36,6 +37,7 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         inbox,
         menus,
         active_owner_ids,
+        bootstrap,
     } = input;
     let seed_store = PgSeedStore::new(db.clone());
     let registry = product_seed_registry(ProductSeedInput {
@@ -48,6 +50,7 @@ pub(crate) async fn run(input: SeedRunInput<'_>) -> Result<(), String> {
         active_owner_ids,
         db: Arc::new(db.clone()),
         seed_samples,
+        bootstrap,
     })
     .map_err(|e| format!("product seed registry: {e}"))?;
     let runner_ctx = context();

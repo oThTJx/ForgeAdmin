@@ -95,7 +95,10 @@ pub async fn mcp_http(
     )?;
     gateway.rate.check(&user.session_id)?;
 
-    let actor = AdminPrincipal::from_identity(user.identity.clone(), user.user.permissions.clone());
+    let actor = AdminPrincipal::from_identity(
+        user.identity.clone(),
+        user.permission_codes().to_vec(),
+    );
     let client_ip = peer.0.map(|a| a.to_string());
     let user_agent = headers
         .get(http::header::USER_AGENT)
@@ -119,10 +122,7 @@ pub async fn mcp_http(
 }
 
 fn require_mcp_view(user: &CurrentUser) -> Result<(), WebError> {
-    if permissions_grant(
-        user.user.permissions.iter().map(String::as_str),
-        PERMISSION_MCP_VIEW,
-    ) {
+    if forge_auth::has_permission(user, PERMISSION_MCP_VIEW) {
         Ok(())
     } else {
         Err(WebError::Forbidden("mcp.view required".into()))

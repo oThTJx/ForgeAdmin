@@ -20,7 +20,7 @@ impl Default for CorsConfig {
             // Tenant is a session binding (POST /admin/session/tenant), never a
             // browser-supplied override header.
             allow_headers:
-                "authorization, content-type, idempotency-key, x-request-id, x-forge-return-token"
+                "authorization, content-type, idempotency-key, x-request-id, x-forge-return-token, x-forge-tenant-product"
                     .into(),
             max_age_secs: 600,
         }

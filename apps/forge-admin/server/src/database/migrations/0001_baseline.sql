@@ -28,6 +28,7 @@ CREATE TABLE public.agent_run_step (
 CREATE TABLE public.forge_audit (
     id text NOT NULL,
     at_unix bigint NOT NULL,
+    data_scope text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text,
     actor_user_id text,
     resource_id text NOT NULL,
@@ -35,7 +36,10 @@ CREATE TABLE public.forge_audit (
     action text NOT NULL,
     before jsonb,
     after jsonb,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT forge_audit_data_scope_check CHECK ((data_scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_audit_tenant_nonempty CHECK (((tenant_id IS NULL) OR (tenant_id <> ''::text))),
+    CONSTRAINT forge_audit_scope_tenant_ck CHECK ((((data_scope = 'deployment'::text) AND (tenant_id IS NULL)) OR ((data_scope = 'tenant'::text) AND (tenant_id IS NOT NULL))))
 );
 
 CREATE TABLE public.forge_captchas (
@@ -50,8 +54,11 @@ CREATE TABLE public.forge_depts (
     name text NOT NULL,
     sort integer DEFAULT 0 NOT NULL,
     status text DEFAULT 'active'::text NOT NULL,
-    tenant_id text NOT NULL,
-    CONSTRAINT forge_depts_tenant_nonempty CHECK ((tenant_id <> ''::text))
+    data_scope text DEFAULT 'tenant'::text NOT NULL,
+    tenant_id text,
+    CONSTRAINT forge_depts_data_scope_check CHECK ((data_scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_depts_tenant_nonempty CHECK (((tenant_id IS NULL) OR (tenant_id <> ''::text))),
+    CONSTRAINT forge_depts_scope_tenant_ck CHECK ((((data_scope = 'deployment'::text) AND (tenant_id IS NULL)) OR ((data_scope = 'tenant'::text) AND (tenant_id IS NOT NULL))))
 );
 
 CREATE TABLE public.forge_tenants (
@@ -61,7 +68,7 @@ CREATE TABLE public.forge_tenants (
     description text,
     created_at bigint DEFAULT 0 NOT NULL,
     updated_at bigint DEFAULT 0 NOT NULL,
-    CONSTRAINT forge_tenants_status_check CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text])))
+    CONSTRAINT forge_tenants_status_check CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text, 'suspended'::text, 'pending_deletion'::text])))
 );
 
 CREATE TABLE public.forge_dict_items (
@@ -70,13 +77,23 @@ CREATE TABLE public.forge_dict_items (
     label text NOT NULL,
     value text NOT NULL,
     sort integer DEFAULT 0 NOT NULL,
-    label_i18n jsonb DEFAULT '{}'::jsonb NOT NULL
+    label_i18n jsonb DEFAULT '{}'::jsonb NOT NULL,
+    data_scope text DEFAULT 'tenant'::text NOT NULL,
+    tenant_id text,
+    CONSTRAINT forge_dict_items_data_scope_check CHECK ((data_scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_dict_items_tenant_nonempty CHECK (((tenant_id IS NULL) OR (tenant_id <> ''::text))),
+    CONSTRAINT forge_dict_items_scope_tenant_ck CHECK ((((data_scope = 'deployment'::text) AND (tenant_id IS NULL)) OR ((data_scope = 'tenant'::text) AND (tenant_id IS NOT NULL))))
 );
 
 CREATE TABLE public.forge_dict_types (
     id text NOT NULL,
     code text NOT NULL,
-    name text NOT NULL
+    name text NOT NULL,
+    data_scope text DEFAULT 'tenant'::text NOT NULL,
+    tenant_id text,
+    CONSTRAINT forge_dict_types_data_scope_check CHECK ((data_scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_dict_types_tenant_nonempty CHECK (((tenant_id IS NULL) OR (tenant_id <> ''::text))),
+    CONSTRAINT forge_dict_types_scope_tenant_ck CHECK ((((data_scope = 'deployment'::text) AND (tenant_id IS NULL)) OR ((data_scope = 'tenant'::text) AND (tenant_id IS NOT NULL))))
 );
 
 CREATE TABLE public.forge_file_upload_intents (
@@ -97,9 +114,12 @@ CREATE TABLE public.forge_file_upload_intents (
     upload_lease_until_unix bigint,
     uploaded_at_unix bigint,
     expected_sha256 text,
+    data_scope text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text DEFAULT 'default'::text NOT NULL,
     delivery text DEFAULT 'api_proxy'::text NOT NULL,
-    file_id text
+    file_id text,
+    CONSTRAINT forge_file_upload_intents_data_scope_check CHECK ((data_scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_file_upload_intents_scope_tenant_ck CHECK ((((data_scope = 'deployment'::text) AND (tenant_id = ''::text)) OR ((data_scope = 'tenant'::text) AND (tenant_id <> ''::text))))
 );
 
 CREATE TABLE public.forge_files (
@@ -119,8 +139,11 @@ CREATE TABLE public.forge_files (
     image_width integer,
     image_height integer,
     image_pixels bigint,
+    data_scope text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text DEFAULT 'default'::text NOT NULL,
-    deleted_at_unix bigint
+    deleted_at_unix bigint,
+    CONSTRAINT forge_files_data_scope_check CHECK ((data_scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_files_scope_tenant_ck CHECK ((((data_scope = 'deployment'::text) AND (tenant_id = ''::text)) OR ((data_scope = 'tenant'::text) AND (tenant_id <> ''::text))))
 );
 
 CREATE TABLE public.forge_idempotency_keys (
@@ -177,6 +200,7 @@ CREATE TABLE public.forge_jobs (
     enqueued_by jsonb,
     tenant_scope text NOT NULL,
     tenant_id text,
+    tenant_product_id text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     available_at timestamp with time zone DEFAULT now() NOT NULL,
     locked_until timestamp with time zone,
@@ -193,7 +217,7 @@ CREATE TABLE public.forge_jobs (
     trace_context jsonb,
     CONSTRAINT forge_jobs_tenant_scope_check CHECK (
         (tenant_scope = 'tenant'::text AND tenant_id IS NOT NULL AND tenant_id <> ''::text)
-        OR (tenant_scope = 'global'::text AND tenant_id IS NULL)
+        OR (tenant_scope = 'global'::text AND tenant_id IS NULL AND tenant_product_id IS NULL)
     )
 );
 
@@ -205,6 +229,7 @@ CREATE TABLE public.forge_jobs_dead (
     enqueued_by jsonb,
     tenant_scope text NOT NULL,
     tenant_id text,
+    tenant_product_id text,
     trace_context jsonb,
     last_error text NOT NULL,
     failed_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -212,7 +237,7 @@ CREATE TABLE public.forge_jobs_dead (
     enqueued_at timestamp with time zone,
     CONSTRAINT forge_jobs_dead_tenant_scope_check CHECK (
         (tenant_scope = 'tenant'::text AND tenant_id IS NOT NULL AND tenant_id <> ''::text)
-        OR (tenant_scope = 'global'::text AND tenant_id IS NULL)
+        OR (tenant_scope = 'global'::text AND tenant_id IS NULL AND tenant_product_id IS NULL)
     )
 );
 
@@ -231,11 +256,14 @@ CREATE TABLE public.forge_login_logs (
     message text NOT NULL,
     at_unix bigint NOT NULL,
     entry text,
+    data_scope text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text,
     attempted_tenant_id text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT forge_login_logs_data_scope_check CHECK ((data_scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
     CONSTRAINT forge_login_logs_tenant_nonempty CHECK (((tenant_id IS NULL) OR (tenant_id <> ''::text))),
-    CONSTRAINT forge_login_logs_attempted_tenant_nonempty CHECK (((attempted_tenant_id IS NULL) OR (attempted_tenant_id <> ''::text)))
+    CONSTRAINT forge_login_logs_attempted_tenant_nonempty CHECK (((attempted_tenant_id IS NULL) OR (attempted_tenant_id <> ''::text))),
+    CONSTRAINT forge_login_logs_scope_tenant_ck CHECK ((((data_scope = 'deployment'::text) AND (tenant_id IS NULL)) OR ((data_scope = 'tenant'::text) AND (tenant_id IS NOT NULL))))
 );
 
 CREATE TABLE public.forge_menus (
@@ -264,13 +292,16 @@ CREATE TABLE public.forge_menus (
     badge_text text,
     query_params jsonb DEFAULT '{}'::jsonb NOT NULL,
     description text,
+    surface text DEFAULT 'control'::text NOT NULL,
     admin_edited boolean DEFAULT false NOT NULL,
     CONSTRAINT forge_menus_parent_not_self CHECK (((parent_id IS NULL) OR (parent_id <> id))),
-    CONSTRAINT forge_menus_type_check CHECK ((menu_type = ANY (ARRAY['dir'::text, 'menu'::text, 'button'::text, 'link'::text])))
+    CONSTRAINT forge_menus_type_check CHECK ((menu_type = ANY (ARRAY['dir'::text, 'menu'::text, 'button'::text, 'link'::text]))),
+    CONSTRAINT forge_menus_surface_check CHECK ((surface = ANY (ARRAY['control'::text, 'base'::text, 'capability'::text])))
 );
 
 CREATE TABLE public.forge_notifications (
     id text NOT NULL,
+    data_scope text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text DEFAULT 'default'::text NOT NULL,
     user_id text NOT NULL,
     title text NOT NULL,
@@ -284,7 +315,9 @@ CREATE TABLE public.forge_notifications (
     source_module text,
     payload_json jsonb,
     recipient_kind text DEFAULT 'operator'::text NOT NULL,
-    seq bigint DEFAULT nextval('public.forge_notifications_seq'::regclass) NOT NULL
+    seq bigint DEFAULT nextval('public.forge_notifications_seq'::regclass) NOT NULL,
+    CONSTRAINT forge_notifications_data_scope_check CHECK ((data_scope = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_notifications_scope_tenant_ck CHECK ((((data_scope = 'deployment'::text) AND (tenant_id = ''::text)) OR ((data_scope = 'tenant'::text) AND (tenant_id <> ''::text))))
 );
 
 CREATE TABLE public.forge_outbox (
@@ -294,6 +327,7 @@ CREATE TABLE public.forge_outbox (
     occurred_at_ms bigint NOT NULL,
     tenant_scope text NOT NULL,
     tenant_id text,
+    tenant_product_id text,
     actor text,
     trace_context jsonb DEFAULT '{}'::jsonb NOT NULL,
     payload jsonb NOT NULL,
@@ -306,18 +340,56 @@ CREATE TABLE public.forge_outbox (
     claim_expires_at timestamp with time zone,
     CONSTRAINT forge_outbox_tenant_scope_check CHECK (
         (tenant_scope = 'tenant'::text AND tenant_id IS NOT NULL AND tenant_id <> ''::text)
-        OR (tenant_scope = 'global'::text AND tenant_id IS NULL)
+        OR (tenant_scope = 'global'::text AND tenant_id IS NULL AND tenant_product_id IS NULL)
     )
 );
+
+CREATE TABLE public.forge_activation_tickets (
+    id text NOT NULL,
+    email text NOT NULL,
+    user_id text,
+    token_hash text NOT NULL,
+    expires_at_unix bigint,
+    accepted_at_unix bigint,
+    revoked_at_unix bigint,
+    created_at_unix bigint NOT NULL,
+    CONSTRAINT forge_activation_tickets_pkey PRIMARY KEY (id)
+);
+
+CREATE INDEX forge_activation_tickets_active_idx
+    ON public.forge_activation_tickets USING btree (email, user_id)
+    WHERE accepted_at_unix IS NULL AND revoked_at_unix IS NULL;
+
+CREATE TABLE public.forge_activation_outbox (
+    id text NOT NULL,
+    topic text NOT NULL,
+    email text NOT NULL,
+    user_id text NOT NULL,
+    invitation_id text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text,
+    created_at_unix bigint NOT NULL,
+    delivered_at_unix bigint,
+    CONSTRAINT forge_activation_outbox_pkey PRIMARY KEY (id),
+    CONSTRAINT forge_activation_outbox_status_check CHECK (
+        status = ANY (ARRAY['pending'::text, 'claimed'::text, 'delivered'::text])
+    )
+);
+
+CREATE INDEX forge_activation_outbox_pending_idx
+    ON public.forge_activation_outbox USING btree (created_at_unix)
+    WHERE status = 'pending'::text;
 
 CREATE TABLE public.forge_roles (
     id text NOT NULL,
     scope text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text,
-    product_id text NOT NULL,
     system boolean DEFAULT false NOT NULL,
     name text NOT NULL,
     menu_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+    permission_codes jsonb DEFAULT '[]'::jsonb NOT NULL,
     remark text,
     status text DEFAULT 'active'::text NOT NULL,
     sort integer DEFAULT 0 NOT NULL,
@@ -355,15 +427,21 @@ CREATE TABLE public.forge_seed_history (
 CREATE TABLE public.forge_sessions (
     session_id text NOT NULL,
     user_id text NOT NULL,
-    permissions jsonb NOT NULL,
     perm_version bigint NOT NULL,
     entry_id text,
     created_at_unix bigint DEFAULT 0 NOT NULL,
     expires_at_unix bigint,
     binding_kind text DEFAULT 'tenant'::text NOT NULL,
     tenant_id text,
+    scope text DEFAULT 'tenant_base'::text NOT NULL,
+    identity_domain text DEFAULT 'tenant'::text NOT NULL,
     product_id text,
-    CONSTRAINT forge_sessions_binding_check CHECK ((((binding_kind = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text)) OR ((binding_kind = 'global'::text) AND (tenant_id IS NULL))))
+    tenant_product_id text,
+    mfa_verified boolean DEFAULT false NOT NULL,
+    CONSTRAINT forge_sessions_binding_check CHECK ((((binding_kind = 'tenant'::text) AND (tenant_id IS NOT NULL) AND (tenant_id <> ''::text)) OR ((binding_kind = 'global'::text) AND (tenant_id IS NULL)))),
+    CONSTRAINT forge_sessions_scope_check CHECK ((scope = ANY (ARRAY['control'::text, 'tenant_base'::text, 'product'::text]))),
+    CONSTRAINT forge_sessions_identity_domain_check CHECK ((identity_domain = ANY (ARRAY['deployment'::text, 'tenant'::text]))),
+    CONSTRAINT forge_sessions_shell_check CHECK ((((scope = 'control'::text) AND (identity_domain = 'deployment'::text) AND (binding_kind = 'global'::text) AND (product_id IS NULL) AND (tenant_product_id IS NULL)) OR ((scope = 'tenant_base'::text) AND (identity_domain = 'tenant'::text) AND (binding_kind = 'tenant'::text) AND (product_id IS NULL) AND (tenant_product_id IS NULL)) OR ((scope = 'product'::text) AND (identity_domain = 'tenant'::text) AND (binding_kind = 'tenant'::text) AND (product_id IS NOT NULL) AND (product_id <> ''::text) AND (tenant_product_id IS NOT NULL) AND (tenant_product_id <> ''::text))))
 );
 
 CREATE TABLE public.forge_user_tenants (
@@ -383,6 +461,7 @@ CREATE TABLE public.forge_user_tenants (
 CREATE TABLE public.forge_users (
     id text NOT NULL,
     username text NOT NULL,
+    email text,
     password text NOT NULL,
     status integer NOT NULL,
     permissions jsonb NOT NULL,
@@ -406,6 +485,7 @@ ALTER TABLE ONLY public.agent_run_step
 ALTER TABLE ONLY public.forge_audit
     ADD CONSTRAINT forge_audit_pkey PRIMARY KEY (id);
 
+CREATE UNIQUE INDEX forge_users_email_uniq ON public.forge_users USING btree (email) WHERE (email IS NOT NULL);
 CREATE INDEX forge_audit_tenant_idx ON public.forge_audit USING btree (tenant_id)
     WHERE tenant_id IS NOT NULL;
 
@@ -496,6 +576,12 @@ ALTER TABLE ONLY public.forge_roles
 ALTER TABLE ONLY public.forge_depts
     ADD CONSTRAINT forge_depts_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.forge_tenants(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.forge_dict_types
+    ADD CONSTRAINT forge_dict_types_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.forge_tenants(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.forge_dict_items
+    ADD CONSTRAINT forge_dict_items_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.forge_tenants(id) ON DELETE CASCADE;
+
 CREATE INDEX forge_audit_action_created_idx ON public.forge_audit USING btree (action, created_at DESC);
 
 CREATE INDEX forge_audit_actor_created_idx ON public.forge_audit USING btree (actor_user_id, created_at DESC);
@@ -506,11 +592,25 @@ CREATE INDEX forge_audit_record_created_idx ON public.forge_audit USING btree (r
 
 CREATE INDEX forge_audit_resource_created_idx ON public.forge_audit USING btree (resource_id, created_at DESC);
 
+CREATE INDEX forge_audit_scope_tenant_idx ON public.forge_audit USING btree (data_scope, tenant_id, created_at DESC);
+
 CREATE INDEX forge_captchas_expires_idx ON public.forge_captchas USING btree (expires_at);
 
 CREATE INDEX forge_depts_tenant_idx ON public.forge_depts USING btree (tenant_id);
 
+CREATE UNIQUE INDEX forge_depts_tenant_name_uidx ON public.forge_depts USING btree (tenant_id, name) WHERE (data_scope = 'tenant'::text);
+
+CREATE UNIQUE INDEX forge_depts_deployment_name_uidx ON public.forge_depts USING btree (name) WHERE (data_scope = 'deployment'::text);
+
 CREATE INDEX forge_dict_items_type_idx ON public.forge_dict_items USING btree (type_code);
+
+CREATE UNIQUE INDEX forge_dict_types_tenant_code_uidx ON public.forge_dict_types USING btree (tenant_id, code) WHERE (data_scope = 'tenant'::text);
+
+CREATE UNIQUE INDEX forge_dict_types_deployment_code_uidx ON public.forge_dict_types USING btree (code) WHERE (data_scope = 'deployment'::text);
+
+CREATE UNIQUE INDEX forge_dict_items_tenant_value_uidx ON public.forge_dict_items USING btree (tenant_id, type_code, value) WHERE (data_scope = 'tenant'::text);
+
+CREATE UNIQUE INDEX forge_dict_items_deployment_value_uidx ON public.forge_dict_items USING btree (type_code, value) WHERE (data_scope = 'deployment'::text);
 
 CREATE INDEX forge_file_upload_intents_cleanup_idx ON public.forge_file_upload_intents USING btree (expires_at_unix, cleanup_attempted_at_unix) WHERE (completed_at_unix IS NULL);
 
@@ -576,7 +676,6 @@ CREATE INDEX forge_roles_tenant_idx ON public.forge_roles USING btree (tenant_id
 
 CREATE UNIQUE INDEX forge_roles_domain_name_key ON public.forge_roles USING btree (scope, tenant_id, name) NULLS NOT DISTINCT;
 
-CREATE INDEX forge_roles_product_idx ON public.forge_roles USING btree (tenant_id, product_id);
 
 CREATE INDEX forge_saved_views_resource_idx ON public.forge_saved_views USING btree (resource_id, name);
 

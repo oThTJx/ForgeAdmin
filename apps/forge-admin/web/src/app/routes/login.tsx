@@ -14,13 +14,14 @@ import {
   SliderCaptcha,
   type SliderCaptchaChallenge,
 } from "@/ui/SliderCaptcha";
+import { postLoginPath } from "@/core/auth/post-login-nav";
 import { hasSessionHint } from "@/core/auth/session-hint";
 import {
   collectWebAuthnAssertion,
   webAuthnApiAvailable,
 } from "@/core/auth/webauthn-browser";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
-import type { LoginTenantOption } from "@/core/platform/types";
+import type { LoginResponse, LoginTenantOption } from "@/core/platform/types";
 import { authApi, client } from "@/runtime/forge-client";
 import { LanguageSwitcher } from "@/ui/LanguageSwitcher";
 
@@ -46,6 +47,7 @@ export function LoginPage() {
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [challenge, setChallenge] = useState<SliderCaptchaChallenge | null>(null);
   const [captchaLoading, setCaptchaLoading] = useState(false);
@@ -92,9 +94,14 @@ export function LoginPage() {
   useEffect(() => {
     let cancelled = false;
     void client
-      .get<{ captcha_required: boolean }>("/auth/login-config")
+      .get<{ captcha_required: boolean; oidc_enabled?: boolean }>(
+        "/auth/login-config",
+      )
       .then((config) => {
-        if (!cancelled) setCaptchaRequired(config.captcha_required);
+        if (!cancelled) {
+          setCaptchaRequired(config.captcha_required);
+          setOidcEnabled(Boolean(config.oidc_enabled));
+        }
       })
       .catch(() => {
         /* config is advisory */
@@ -115,13 +122,18 @@ export function LoginPage() {
     navigate(target, { replace: true });
   }, [navigate]);
 
-  const finishAfterSession = useCallback(async () => {
-    const params = new URLSearchParams(window.location.search);
-    const to = params.get("to");
-    const target =
-      to && to.startsWith("/") && !to.startsWith("//") ? to : "/dashboard";
-    navigate(target, { replace: true });
-  }, [navigate]);
+  const finishAfterSession = useCallback(
+    async (res?: LoginResponse | null) => {
+      const params = new URLSearchParams(window.location.search);
+      const to = params.get("to");
+      if (to && to.startsWith("/") && !to.startsWith("//")) {
+        navigate(to, { replace: true });
+        return;
+      }
+      navigate(postLoginPath(res ?? {}), { replace: true });
+    },
+    [navigate],
+  );
 
   const submitLogin = useCallback(
     async (
@@ -199,9 +211,9 @@ export function LoginPage() {
       }
       const options = await authApi.webauthnAssertBegin(mfaPending);
       const finish = await collectWebAuthnAssertion(mfaPending, options);
-      await authApi.webauthnAssertFinish(finish);
+      const res = await authApi.webauthnAssertFinish(finish);
       setMfaOpen(false);
-      await finishAfterSession();
+      await finishAfterSession(res);
     } catch (err) {
       setError((err as Error).message ?? t("auth.mfaInvalid"));
       if (!webAuthnApiAvailable() && hasTotp) setMfaMode("totp");
@@ -219,14 +231,14 @@ export function LoginPage() {
     setMfaBusy(true);
     setError(null);
     try {
-      await authApi.mfaChallenge({
+      const res = await authApi.mfaChallenge({
         pending_token: mfaPending,
         ...(mfaMode === "recovery"
           ? { recovery_code: mfaCode.trim() }
           : { code: mfaCode.trim() }),
       });
       setMfaOpen(false);
-      await finishAfterSession();
+      await finishAfterSession(res);
     } catch (err) {
       setError((err as Error).message ?? t("auth.mfaInvalid"));
     } finally {
@@ -417,6 +429,20 @@ export function LoginPage() {
               </Button>
             </Form>
           )}
+
+          {oidcEnabled && !tenantOptions ? (
+            <Button
+              size="large"
+              block
+              style={{ marginTop: 8 }}
+              disabled={isPending || modalOpen}
+              onClick={() => {
+                window.location.assign("/auth/oidc/start");
+              }}
+            >
+              {t("auth.oidcSignIn")}
+            </Button>
+          ) : null}
 
           <div className="fa-login-foot">
             <SafetyCertificateOutlined /> {t("auth.secure")}

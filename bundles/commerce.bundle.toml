@@ -17,3 +17,8 @@ enable = true
 id = "cms"
 module = "forge.module.cms"
 enable = true
+
+[[modules]]
+id = "messaging_business"
+module = "forge.module.messaging_business"
+enable = true

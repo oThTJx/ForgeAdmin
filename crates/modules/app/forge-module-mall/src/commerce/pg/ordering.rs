@@ -673,7 +673,7 @@ impl OrderingStore for PgCommerceStore {
             if points > 0 {
                 sqlx::query(
                     "INSERT INTO mall_member_account (tenant_id, member_id)
-                     VALUES ($1,$2) ON CONFLICT (tenant_id, member_id) DO NOTHING",
+                     VALUES ($1,$2) ON CONFLICT (tenant_id, tenant_product_id, member_id) DO NOTHING",
                 )
                 .bind(tenant)
                 .bind(&order.buyer_id)

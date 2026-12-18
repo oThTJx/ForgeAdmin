@@ -20,8 +20,8 @@ and a how-to doc disagree, the ADR wins and the how-to is corrected.
 | [027](027-payment-architecture.md) | Payment architecture and integration ownership | Accepted | 2026-12-09 |
 | [028](028-rbac-role-model.md) | RBAC role model; menu/button authority; product-scoped roles; `data_scope` | Accepted; D3/D5 superseded; wildcard is `is_super_admin` only | 2026-12-10 |
 | [029](029-member-authenticated-route-class.md) | Member routes use Bearer-only `MemberPrincipal` | Accepted | 2026-12-11 |
-| [030](030-module-kind-and-app-scope.md) | ModuleKind, host-bound modules, application access scope | Accepted; amends ADR-021; amended 2026-12-17 (product entry from roles, no app grants) | 2026-12-14 |
-| [031](031-foundational-multi-tenancy.md) | Multi-tenancy is a mandatory persistence dimension (RLS + tenant binding) | Accepted; amended 2026-12-17 (product system roles, no template clones) | 2026-12-16 |
+| [030](030-module-kind-and-app-scope.md) | ModuleKind, host-bound modules, application access scope | Accepted; amends ADR-021; amended 2026-12-17 (product entry from roles, no app grants), 2026-12-18 (TenantProduct instances) | 2026-12-14 |
+| [031](031-foundational-multi-tenancy.md) | Multi-tenancy is a mandatory persistence dimension (RLS + tenant binding) | Accepted; amended 2026-12-17 (product system roles; single-mode platform binds Global), 2026-12-18 (TenantProduct scope + RLS) | 2026-12-16 |
 | [032](032-distribution-commission-policy.md) | Distribution commission levels, modes, and kinds | Accepted | 2026-12-15 |
 | [033](033-versioned-migrations.md) | Versioned migrations and expand-contract releases | Accepted | 2026-12-15 |
 | [034](034-product-editions.md) | Product SKUs are profiles: platform console compiled out; frontend bundles generated per SKU | Accepted | 2026-12-17 |

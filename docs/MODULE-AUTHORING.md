@@ -95,11 +95,12 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
             sort: 10,
             owner_id: owner.into(),
             icon: Some("ri:shopping-cart-line".into()),
+            surface: Some(forge_admin_runtime::MenuSurface::Capability),
             ..MenuSeed::default()
         },
         // One button per action code; id is `button:{permission}`.
-        button_seed("biz.orders", "orders.create", "新建订单", "Create order", 1, owner),
-        button_seed("biz.orders", "orders.delete", "删除订单", "Delete order", 2, owner),
+        button_seed("biz.orders", "orders.create", "新建订单", "Create order", 1, owner, forge_admin_runtime::MenuSurface::Capability),
+        button_seed("biz.orders", "orders.delete", "删除订单", "Delete order", 2, owner, forge_admin_runtime::MenuSurface::Capability),
     ]
 }
 

@@ -3,7 +3,6 @@ import { client } from "@/runtime/forge-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TableColumnsType } from "antd";
 import {
-  Alert,
   App,
   Button,
   Form,
@@ -24,14 +23,14 @@ import { useTranslation } from "react-i18next";
 import { DIALOG_WIDTHS } from "@/core/platform/dialogs";
 import { AdminPage } from "@/ui/AdminPage";
 import {
+  availableCapabilityMenus,
   cascadeConfirmText,
-  governanceWarning,
+  mergeCapabilitySelection,
+  type EditorAppSource,
+  type EditorHostedFeature,
+  type EditorMenu,
   type ProductUsage,
 } from "./editor";
-
-type ProductInclude = { app_key: string; disabled: string[] };
-type ProductMenuScope = { app_key: string; menu_ids: string[] };
-type ProductMenuMode = "all" | "explicit";
 
 type ProductRow = {
   id: string;
@@ -40,27 +39,19 @@ type ProductRow = {
   icon?: string | null;
   sort?: number;
   home_path?: string;
-  menu_mode?: ProductMenuMode;
-  menu_scope?: ProductMenuScope[];
   apps: string[];
-  includes: ProductInclude[];
   features: string[];
-  /** Tenants holding this product (list-only usage counter). */
+  capability_menu_ids: string[];
   tenant_count?: number;
-  /** Roles carrying this product, system and business alike (list-only). */
   role_count?: number;
 };
 
-type AppMenu = {
-  id: string;
-  title: string;
-  title_i18n?: Record<string, string>;
-  parent_id: string | null;
-  menu_type: string;
+type ProductOptions = {
+  apps: EditorAppSource[];
+  base_menus: EditorMenu[];
+  capability_menus: EditorMenu[];
+  hosted_features: EditorHostedFeature[];
 };
-type PackOption = { id: string; title: string; required: boolean };
-type AppOption = { app_key: string; title: string; packs: PackOption[]; menus: AppMenu[] };
-type FeatureOption = { id: string; host_app?: string | null };
 
 type ProductForm = {
   id: string;
@@ -70,17 +61,17 @@ type ProductForm = {
   icon?: string;
   sort?: number;
   home_path?: string;
-  menu_mode?: ProductMenuMode;
   apps: string[];
   features?: string[];
 };
 
-function menuTitle(menu: AppMenu, locale: string): string {
-  return menu.title_i18n?.[locale] ?? menu.title_i18n?.["zh-CN"] ?? menu.title;
+function menuTitle(menu: EditorMenu, locale: string): string {
+  const i18n = (menu as { title_i18n?: Record<string, string> }).title_i18n;
+  return i18n?.[locale] ?? i18n?.["zh-CN"] ?? menu.title ?? menu.id;
 }
 
-function menuTreeData(menus: AppMenu[], locale: string): TreeDataNode[] {
-  const children = new Map<string | null, AppMenu[]>();
+function menuTreeData(menus: EditorMenu[], locale: string): TreeDataNode[] {
+  const children = new Map<string | null, EditorMenu[]>();
   for (const menu of menus) {
     const parent = menu.parent_id ?? null;
     children.set(parent, [...(children.get(parent) ?? []), menu]);
@@ -89,6 +80,7 @@ function menuTreeData(menus: AppMenu[], locale: string): TreeDataNode[] {
     (children.get(parent) ?? []).map((menu) => ({
       key: menu.id,
       title: menuTitle(menu, locale),
+      disableCheckbox: menu.menu_type === "dir",
       children: build(menu.id),
     }));
   return build(null);
@@ -102,8 +94,7 @@ export default function ProductsPage() {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingUsage, setEditingUsage] = useState<ProductUsage>({});
-  const [disabledByApp, setDisabledByApp] = useState<Record<string, string[]>>({});
-  const [menuByApp, setMenuByApp] = useState<Record<string, string[]>>({});
+  const [capabilityIds, setCapabilityIds] = useState<string[]>([]);
 
   const { data: products = [], isLoading } = useQuery({
     queryKey: ["admin", "product-catalog"],
@@ -115,61 +106,43 @@ export default function ProductsPage() {
   const { data: options } = useQuery({
     queryKey: ["admin", "product-catalog", "options"],
     queryFn: async () => {
-      const body = await client.get<{ data: { apps: AppOption[]; features: FeatureOption[] } }>(
-        "/admin/product-catalog/options",
+      const body = await client.get<{ data: ProductOptions }>("/admin/product-catalog/options");
+      return (
+        body.data ?? {
+          apps: [],
+          base_menus: [],
+          capability_menus: [],
+          hosted_features: [],
+        }
       );
-      return body.data ?? { apps: [], features: [] };
     },
   });
-  // `?? []` allocates on every render; memoizing keeps the option-derived
-  // callbacks stable (unknown until the options resolve, which the warning
-  // helpers treat as "not known yet", never as "missing").
   const apps = useMemo(() => options?.apps ?? [], [options]);
-  const features = options?.features ?? [];
-  const selectedApps = (Form.useWatch("apps", form) as string[] | undefined) ?? [];
-  const menuMode = (Form.useWatch("menu_mode", form) as ProductMenuMode | undefined) ?? "all";
+  const baseMenus = options?.base_menus ?? [];
+  const hosted = useMemo(() => options?.hosted_features ?? [], [options]);
+  const watchedApps = Form.useWatch("apps", form) as string[] | undefined;
+  const watchedFeatures = Form.useWatch("features", form) as string[] | undefined;
+  const selectedApps = useMemo(() => watchedApps ?? [], [watchedApps]);
+  const selectedFeatures = useMemo(() => watchedFeatures ?? [], [watchedFeatures]);
 
-  const menusOfApp = useCallback(
-    (appKey: string) => apps.find((app) => app.app_key === appKey)?.menus ?? [],
-    [apps],
+  const available = useMemo(
+    () => availableCapabilityMenus(apps, selectedApps, hosted, selectedFeatures),
+    [apps, selectedApps, hosted, selectedFeatures],
   );
-  const preselectMenus = useCallback(
-    (appKeys: string[]) =>
-      Object.fromEntries(appKeys.map((key) => [key, menusOfApp(key).map((menu) => menu.id)])),
-    [menusOfApp],
+
+  const syncCapabilitySelection = useCallback(
+    (nextApps: string[], nextFeatures: string[], newlyAdded: EditorMenu[]) => {
+      const nextAvailable = availableCapabilityMenus(apps, nextApps, hosted, nextFeatures);
+      setCapabilityIds((previous) =>
+        mergeCapabilitySelection(previous, nextAvailable, newlyAdded),
+      );
+    },
+    [apps, hosted],
   );
 
   const appLabel = useCallback(
     (appKey: string) => apps.find((app) => app.app_key === appKey)?.title ?? appKey,
     [apps],
-  );
-
-  // Menu ids resolve to the localized titles of the loaded options, so the
-  // warning reads like the tree an operator just edited. An id the options do
-  // not know stays an id (and the warning itself stays silent for unknown
-  // applications, see `governanceWarning`).
-  const menuLabel = useCallback(
-    (id: string) => {
-      for (const app of apps) {
-        const menu = app.menus.find((item) => item.id === id);
-        if (menu) return menuTitle(menu, i18n.language);
-      }
-      return undefined;
-    },
-    [apps, i18n.language],
-  );
-
-  // The ceiling the editor would save: every menu of the selected applications
-  // in `all` mode, the checked ids in `explicit` mode. A ceiling without the
-  // user / role management menus leaves the tenant without self-service, so the
-  // editor warns — the warning never blocks the save.
-  const warningText = governanceWarning(
-    menuMode,
-    apps,
-    selectedApps,
-    menuByApp,
-    (key, params) => String(t(key, params)),
-    menuLabel,
   );
 
   const invalidate = useCallback(async () => {
@@ -179,13 +152,21 @@ export default function ProductsPage() {
   const saveMutation = useMutation({
     mutationFn: async (values: ProductForm) => {
       const title = values.title.trim();
-      const mode = values.menu_mode ?? "all";
-      const menuScope =
-        mode === "explicit"
-          ? values.apps.map((app) => ({ app_key: app, menu_ids: menuByApp[app] ?? [] }))
-          : [];
-      if (mode === "explicit" && menuScope.some((scope) => scope.menu_ids.length === 0)) {
-        throw new Error(t("products.menuScopeEmpty"));
+      // Recompute from the submitted form values — `useWatch` can lag one frame
+      // behind Select `onChange`, which would otherwise drop newly injected Hosted pages.
+      const submitAvailable = availableCapabilityMenus(
+        apps,
+        values.apps,
+        hosted,
+        values.features ?? [],
+      );
+      const availableIds = new Set(submitAvailable.map((menu) => menu.id));
+      const capability_menu_ids = capabilityIds.filter((id) => availableIds.has(id));
+      if (values.apps.length === 0) {
+        throw new Error(t("products.appsRequired", { defaultValue: "Select at least one application" }));
+      }
+      if (capability_menu_ids.length === 0) {
+        throw new Error(t("products.capabilityEmpty", { defaultValue: "Select at least one capability page" }));
       }
       const product = {
         id: values.id.trim(),
@@ -197,13 +178,10 @@ export default function ProductsPage() {
         icon: values.icon?.trim() || null,
         sort: values.sort ?? 0,
         home_path: values.home_path?.trim() ?? "",
-        menu_mode: mode,
-        menu_scope: menuScope,
         apps: values.apps,
         features: values.features ?? [],
-        includes: values.apps
-          .filter((app) => (disabledByApp[app] ?? []).length > 0)
-          .map((app) => ({ app_key: app, disabled: disabledByApp[app] })),
+        capability_menu_ids,
+        includes: [],
       };
       if (editingId) {
         await client.put(`/admin/product-catalog/${encodeURIComponent(editingId)}`, product);
@@ -217,8 +195,7 @@ export default function ProductsPage() {
       setEditingId(null);
       setEditingUsage({});
       form.resetFields();
-      setDisabledByApp({});
-      setMenuByApp({});
+      setCapabilityIds([]);
       await invalidate();
     },
     onError: (error: Error) => message.error(error.message),
@@ -234,7 +211,6 @@ export default function ProductsPage() {
     onError: (error: Error) => message.error(error.message),
   });
 
-  /** Create saves straight away; an edit first confirms the cascade. */
   const submit = (values: ProductForm) => {
     if (!editingId) {
       saveMutation.mutate(values);
@@ -261,16 +237,13 @@ export default function ProductsPage() {
       icon: "",
       sort: 0,
       home_path: "",
-      menu_mode: "all",
       apps: [],
       features: [],
     });
-    setDisabledByApp({});
-    setMenuByApp({});
+    setCapabilityIds([]);
     setOpen(true);
   };
 
-  // Stable identity: the table's column memo depends on it.
   const openEdit = useCallback(
     (row: ProductRow) => {
       setEditingId(row.id);
@@ -283,21 +256,28 @@ export default function ProductsPage() {
         icon: row.icon ?? "",
         sort: row.sort ?? 0,
         home_path: row.home_path ?? "",
-        menu_mode: row.menu_mode ?? "all",
         apps: row.apps,
         features: row.features ?? [],
       });
-      setDisabledByApp(
-        Object.fromEntries(row.includes.map((include) => [include.app_key, include.disabled])),
-      );
-      setMenuByApp(
-        Object.fromEntries(
-          (row.menu_scope ?? []).map((scope) => [scope.app_key, scope.menu_ids]),
-        ),
-      );
+      setCapabilityIds(row.capability_menu_ids ?? []);
       setOpen(true);
     },
     [form],
+  );
+
+  const hostedOptions = useMemo(
+    () =>
+      hosted
+        .filter(
+          (feature) =>
+            feature.host_apps.length === 0 ||
+            feature.host_apps.some((host) => selectedApps.includes(host)),
+        )
+        .map((feature) => ({
+          value: feature.id,
+          label: feature.title ? `${feature.title} (${feature.id})` : feature.id,
+        })),
+    [hosted, selectedApps],
   );
 
   const columns = useMemo<TableColumnsType<ProductRow>>(
@@ -316,21 +296,6 @@ export default function ProductsPage() {
         ),
       },
       {
-        title: t("products.menuMode"),
-        key: "menu_mode",
-        width: 140,
-        render: (_: unknown, row: ProductRow) =>
-          row.menu_mode === "explicit"
-            ? t("products.menuExplicitCount", {
-                count:
-                  (row.menu_scope ?? []).reduce(
-                    (total, scope) => total + scope.menu_ids.length,
-                    0,
-                  ),
-              })
-            : t("products.menuAll"),
-      },
-      {
         title: t("products.features"),
         key: "features",
         width: 220,
@@ -338,15 +303,11 @@ export default function ProductsPage() {
           (row.features ?? []).length ? (row.features ?? []).join(", ") : "-",
       },
       {
-        title: t("products.includes"),
-        key: "includes",
-        width: 220,
+        title: t("products.capabilityMenus", { defaultValue: "能力菜单" }),
+        key: "capability_menu_ids",
+        width: 120,
         render: (_: unknown, row: ProductRow) =>
-          row.includes.length === 0
-            ? "-"
-            : row.includes
-                .map((include) => `${appLabel(include.app_key)}: ${include.disabled.join(", ")}`)
-                .join(" / "),
+          (row.capability_menu_ids ?? []).length || 0,
       },
       {
         title: t("common.actions", { defaultValue: "操作" }),
@@ -426,125 +387,83 @@ export default function ProductsPage() {
             </Form.Item>
           </Space>
           <Form.Item
-            name="menu_mode"
-            label={t("products.menuMode")}
-            extra={t("products.menuModeHint")}
+            label={t("products.baseMenus", { defaultValue: "底座菜单（只读）" })}
+            extra={t("products.baseMenusHint", {
+              defaultValue: "底座菜单随产品壳自动纳入，不写入产品",
+            })}
           >
-            <Select
-              options={[
-                { value: "all", label: t("products.menuAll") },
-                {
-                  value: "explicit",
-                  label: t("products.menuExplicit"),
-                },
-              ]}
-              onChange={(mode: ProductMenuMode) =>
-                setMenuByApp(mode === "explicit" ? preselectMenus(selectedApps) : {})
-              }
+            <Tree
+              checkable
+              selectable={false}
+              defaultExpandAll
+              disabled
+              treeData={menuTreeData(baseMenus, i18n.language)}
+              checkedKeys={baseMenus.map((menu) => menu.id)}
             />
           </Form.Item>
-          {warningText && (
-            <Alert
-              type="warning"
-              showIcon
-              message={warningText}
-              style={{ marginBottom: 16 }}
-            />
-          )}
           <Form.Item name="apps" label={t("products.apps")} rules={[{ required: true }]}>
             <Select
               mode="multiple"
-              options={apps.map((app) => ({ value: app.app_key, label: app.title }))}
+              options={apps.map((app) => ({ value: app.app_key, label: app.title ?? app.app_key }))}
               onChange={(next: string[]) => {
-                setDisabledByApp((current) =>
-                  Object.fromEntries(Object.entries(current).filter(([key]) => next.includes(key))),
+                const previous = new Set(selectedApps);
+                const addedApps = next.filter((key) => !previous.has(key));
+                const newlyAdded = addedApps.flatMap(
+                  (key) => apps.find((app) => app.app_key === key)?.menus ?? [],
                 );
-                if (form.getFieldValue("menu_mode") === "explicit") {
-                  setMenuByApp((current) => {
-                    const merged: Record<string, string[]> = {};
-                    for (const key of next) {
-                      merged[key] =
-                        current[key] ?? menusOfApp(key).map((menu) => menu.id);
-                    }
-                    return merged;
-                  });
-                }
-                const kept = (form.getFieldValue("features") ?? []).filter((id: string) => {
-                  const feature = features.find((item) => item.id === id);
-                  return !feature?.host_app || next.includes(feature.host_app);
+                const keptFeatures = (form.getFieldValue("features") ?? []).filter((id: string) => {
+                  const feature = hosted.find((item) => item.id === id);
+                  return (
+                    !feature ||
+                    feature.host_apps.length === 0 ||
+                    feature.host_apps.some((host) => next.includes(host))
+                  );
                 });
-                form.setFieldValue("features", kept);
+                form.setFieldValue("features", keptFeatures);
+                syncCapabilitySelection(next, keptFeatures, newlyAdded);
               }}
             />
           </Form.Item>
-          {menuMode === "explicit" &&
-            selectedApps.map((appKey) => (
-              <Form.Item
-                key={`menus-${appKey}`}
-                label={t("products.menuScope", { app: appLabel(appKey) })}
-              >
-                <Tree
-                  checkable
-                  selectable={false}
-                  defaultExpandAll
-                  treeData={menuTreeData(menusOfApp(appKey), i18n.language)}
-                  checkedKeys={menuByApp[appKey] ?? []}
-                  onCheck={(keys) =>
-                    setMenuByApp((current) => ({
-                      ...current,
-                      [appKey]: Array.isArray(keys)
-                        ? (keys as string[])
-                        : (keys.checked as string[]),
-                    }))
-                  }
-                />
-              </Form.Item>
-            ))}
-          {features.length > 0 && (
-            <Form.Item
-              name="features"
-              label={t("products.features")}
-            >
+          {hostedOptions.length > 0 && (
+            <Form.Item name="features" label={t("products.features")}>
               <Select
                 mode="multiple"
                 allowClear
-                options={features
-                  .filter(
-                    (feature) =>
-                      !feature.host_app || selectedApps.includes(feature.host_app),
-                  )
-                  .map((feature) => ({
-                    value: feature.id,
-                    label: feature.host_app
-                      ? `${feature.id} (${feature.host_app})`
-                      : feature.id,
-                  }))}
+                options={hostedOptions}
+                onChange={(next: string[]) => {
+                  const previous = new Set(selectedFeatures);
+                  const added = next.filter((id) => !previous.has(id));
+                  const newlyAdded = added.flatMap(
+                    (id) => hosted.find((feature) => feature.id === id)?.menus ?? [],
+                  );
+                  syncCapabilitySelection(selectedApps, next, newlyAdded);
+                }}
               />
             </Form.Item>
           )}
-          {selectedApps.map((appKey) => {
-            const packs = (apps.find((app) => app.app_key === appKey)?.packs ?? []).filter(
-              (pack) => !pack.required,
-            );
-            if (packs.length === 0) return null;
-            return (
-              <Form.Item
-                key={appKey}
-                label={t("products.disablePacks", { app: appLabel(appKey) })}
-              >
-                <Select
-                  mode="multiple"
-                  allowClear
-                  placeholder={t("products.keepAllPacks")}
-                  options={packs.map((pack) => ({ value: pack.id, label: pack.title }))}
-                  value={disabledByApp[appKey] ?? []}
-                  onChange={(next: string[]) =>
-                    setDisabledByApp((current) => ({ ...current, [appKey]: next }))
-                  }
-                />
-              </Form.Item>
-            );
-          })}
+          {available.length > 0 && (
+            <Form.Item
+              label={t("products.capabilityMenus", { defaultValue: "能力菜单" })}
+              extra={t("products.capabilityMenusHint", {
+                defaultValue: "勾选 Hosted 模块后默认全选其菜单，可再取消单页",
+              })}
+            >
+              <Tree
+                checkable
+                selectable={false}
+                defaultExpandAll
+                treeData={menuTreeData(available, i18n.language)}
+                checkedKeys={capabilityIds.filter((id) =>
+                  available.some((menu) => menu.id === id),
+                )}
+                onCheck={(keys) =>
+                  setCapabilityIds(
+                    Array.isArray(keys) ? (keys as string[]) : (keys.checked as string[]),
+                  )
+                }
+              />
+            </Form.Item>
+          )}
           <Typography.Text type="secondary">
             {t("products.requiredHint")}
           </Typography.Text>

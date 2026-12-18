@@ -76,20 +76,7 @@ pub(super) async fn retry_deliveries_route(
                 .await
                 .map_err(WebError::Internal)?
                 .ok_or(WebError::NotFound)?;
-            let campaign = match delivery.campaign_id.as_deref() {
-                Some(campaign_id) => store
-                    .get_campaign(campaign_id)
-                    .await
-                    .map_err(WebError::Internal)?
-                    .ok_or(WebError::NotFound)?,
-                None => return Err(WebError::NotFound),
-            };
-            if campaign
-                .audience_json
-                .get("_tenant")
-                .and_then(Value::as_str)
-                != Some(tenant.as_str())
-            {
+            if delivery.tenant_id != tenant {
                 return Err(WebError::NotFound);
             }
         }

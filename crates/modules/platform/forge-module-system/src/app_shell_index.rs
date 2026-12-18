@@ -1,6 +1,6 @@
 //! Boot-time shell index: pack includes + owned Admin route allowlists (ADR-030).
 
-use crate::app_catalog::{app_key_for_owner, AppCatalog};
+use crate::app_catalog::{app_key_for_owner, app_keys_for_owner, AppCatalog};
 use forge_admin_runtime::{AdminRouteScope, ApplicationSurface, MenuSeed, ShellPack};
 use forge_kernel::module::{ModuleDescriptor, ModuleKind};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -145,22 +145,31 @@ impl AppShellIndex {
         let mut hosted_owned: BTreeMap<String, Vec<HostedRoutePrefix>> = BTreeMap::new();
         for scope in scopes {
             scope.validate()?;
-            let owner_app = app_key_for_owner(scope.owner_id.as_str(), &mut describe)?
-                .ok_or_else(|| {
-                    format!("admin route scope `{}` resolves no app", scope.owner_id)
-                })?;
             let is_hosted = describe_map
                 .get(scope.owner_id.as_str())
                 .is_some_and(|descriptor| descriptor.module_kind == ModuleKind::Hosted);
             if is_hosted {
-                hosted_owned
-                    .entry(owner_app)
-                    .or_default()
-                    .push(HostedRoutePrefix {
-                        feature: scope.owner_id.clone(),
-                        prefixes: scope.prefixes.clone(),
-                    });
+                let host_apps = app_keys_for_owner(scope.owner_id.as_str(), &mut describe)?;
+                if host_apps.is_empty() {
+                    return Err(format!(
+                        "admin route scope `{}` resolves no host application",
+                        scope.owner_id
+                    ));
+                }
+                for owner_app in host_apps {
+                    hosted_owned
+                        .entry(owner_app)
+                        .or_default()
+                        .push(HostedRoutePrefix {
+                            feature: scope.owner_id.clone(),
+                            prefixes: scope.prefixes.clone(),
+                        });
+                }
             } else {
+                let owner_app = app_key_for_owner(scope.owner_id.as_str(), &mut describe)?
+                    .ok_or_else(|| {
+                        format!("admin route scope `{}` resolves no app", scope.owner_id)
+                    })?;
                 owned
                     .entry(owner_app)
                     .or_default()

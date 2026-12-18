@@ -68,6 +68,7 @@ export function emptyDraft(parentId?: string | null): MenuDraft {
     badge_text: null,
     description: null,
     sort: 0,
+    surface: "control",
     query_params: [],
   };
 }
@@ -97,6 +98,7 @@ export function menuNodeToWrite(node: MenuNode): MenuWrite {
     query_params: { ...(node.query_params ?? {}) },
     description: node.description ?? null,
     sort: node.sort ?? 0,
+    surface: node.surface ?? "control",
   };
 }
 
@@ -130,6 +132,7 @@ export function menuNodeToDraft(node: MenuNode): MenuDraft {
     badge_text: write.badge_text,
     description: write.description,
     sort: write.sort ?? 0,
+    surface: write.surface,
     query_params: query,
   };
 }
@@ -178,6 +181,7 @@ export function menuDraftToWrite(
       query_params: {},
       description: values.description || null,
       sort: Number(values.sort ?? 0),
+      surface: values.surface,
     };
   }
   return {
@@ -204,6 +208,7 @@ export function menuDraftToWrite(
     query_params,
     description: values.description || null,
     sort: Number(values.sort ?? 0),
+    surface: values.surface,
   };
 }
 

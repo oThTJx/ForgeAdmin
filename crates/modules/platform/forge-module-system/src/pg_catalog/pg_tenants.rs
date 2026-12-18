@@ -73,7 +73,8 @@ impl TenantStore for PgCatalog {
     fn list_tenant_products(&self, tenant_id: String) -> CatalogFuture<'_, Vec<String>> {
         Box::pin(async move {
             let rows = sqlx::query(
-                "SELECT product_id FROM forge_tenant_products WHERE tenant_id=$1 ORDER BY product_id",
+                "SELECT product_id FROM forge_tenant_product_instances
+                 WHERE tenant_id=$1 AND status='active' ORDER BY product_id",
             )
             .bind(&tenant_id)
             .fetch_all(self.db.pool())
@@ -85,8 +86,8 @@ impl TenantStore for PgCatalog {
     fn list_all_tenant_products(&self) -> CatalogFuture<'_, Vec<(String, String)>> {
         Box::pin(async move {
             let rows = sqlx::query(
-                "SELECT tenant_id, product_id FROM forge_tenant_products
-                 ORDER BY tenant_id, product_id",
+                "SELECT tenant_id, product_id FROM forge_tenant_product_instances
+                 WHERE status='active' ORDER BY tenant_id, product_id",
             )
             .fetch_all(self.db.pool())
             .await
@@ -95,6 +96,62 @@ impl TenantStore for PgCatalog {
                 .iter()
                 .map(|row| (row.get("tenant_id"), row.get("product_id")))
                 .collect())
+        })
+    }
+    fn list_tenant_product_instances(
+        &self,
+        tenant_id: String,
+    ) -> CatalogFuture<'_, Vec<TenantProductInstance>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                "SELECT id, tenant_id, product_id, status, assigned_at_unix_ms,
+                        updated_at_unix_ms
+                 FROM forge_tenant_product_instances
+                 WHERE tenant_id=$1 ORDER BY product_id, id",
+            )
+            .bind(&tenant_id)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(catalog_db)?;
+            rows.iter().map(instance_from_row).collect()
+        })
+    }
+    fn get_tenant_product_instance(
+        &self,
+        tenant_id: String,
+        product_id: String,
+    ) -> CatalogFuture<'_, Option<TenantProductInstance>> {
+        Box::pin(async move {
+            let row = sqlx::query(
+                "SELECT id, tenant_id, product_id, status, assigned_at_unix_ms,
+                        updated_at_unix_ms
+                 FROM forge_tenant_product_instances
+                 WHERE tenant_id=$1 AND product_id=$2",
+            )
+            .bind(&tenant_id)
+            .bind(&product_id)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(catalog_db)?;
+            row.as_ref().map(instance_from_row).transpose()
+        })
+    }
+    fn get_tenant_product_instance_by_id(
+        &self,
+        id: String,
+    ) -> CatalogFuture<'_, Option<TenantProductInstance>> {
+        Box::pin(async move {
+            let row = sqlx::query(
+                "SELECT id, tenant_id, product_id, status, assigned_at_unix_ms,
+                        updated_at_unix_ms
+                 FROM forge_tenant_product_instances
+                 WHERE id=$1",
+            )
+            .bind(&id)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(catalog_db)?;
+            row.as_ref().map(instance_from_row).transpose()
         })
     }
     fn update_tenant_with_products(
@@ -124,35 +181,76 @@ impl TenantStore for PgCatalog {
             .await
             .map_err(map)?;
 
-            sqlx::query("DELETE FROM forge_tenant_products WHERE tenant_id=$1")
-                .bind(&tenant.id)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-            for product_id in &product_ids {
-                sqlx::query(
-                    "INSERT INTO forge_tenant_products (tenant_id, product_id, assigned_at)
-                     VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
-                )
-                .bind(&tenant.id)
-                .bind(product_id)
-                .bind(forge_auth::unix_now() as i64)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-            }
+            reconcile_pg_instances(
+                &mut tx,
+                &tenant.id,
+                &product_ids,
+                (forge_auth::unix_now() as i64).saturating_mul(1000),
+            )
+            .await?;
             tx.commit().await.map_err(map)?;
             Ok(())
         })
     }
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()> {
         Box::pin(async move {
+            let mut tx = self.db.pool().begin().await.map_err(map)?;
+            sqlx::query("DELETE FROM forge_tenant_product_instances WHERE tenant_id=$1")
+                .bind(&id)
+                .execute(&mut *tx)
+                .await
+                .map_err(map)?;
             sqlx::query("DELETE FROM forge_tenants WHERE id=$1")
                 .bind(&id)
-                .execute(self.db.pool())
+                .execute(&mut *tx)
                 .await
-                .map_err(catalog_db)?;
+                .map_err(map)?;
+            tx.commit().await.map_err(map)?;
             Ok(())
+        })
+    }
+
+    fn list_entitlements_for_tenant(
+        &self,
+        tenant_id: String,
+    ) -> CatalogFuture<'_, Vec<crate::entitlement::EntitlementSnapshot>> {
+        Box::pin(async move {
+            use sqlx::Row;
+            let rows = sqlx::query(
+                "SELECT e.tenant_product_id, e.features, e.quotas, e.trial_ends_at_unix, e.status
+                 FROM forge_tenant_entitlements e
+                 JOIN forge_tenant_product_instances i
+                   ON i.id = e.tenant_product_id
+                 WHERE i.tenant_id = $1
+                 ORDER BY e.tenant_product_id ASC",
+            )
+            .bind(&tenant_id)
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(map)?;
+            let mut out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let features: Vec<String> = serde_json::from_value(row.get("features"))
+                    .map_err(|error| error.to_string())?;
+                let quotas: std::collections::BTreeMap<String, u64> =
+                    serde_json::from_value(row.get("quotas"))
+                        .map_err(|error| error.to_string())?;
+                out.push(crate::entitlement::EntitlementSnapshot {
+                    tenant_product_id: row.get("tenant_product_id"),
+                    features: features.into_iter().collect(),
+                    quotas,
+                    trial_ends_at_unix: row
+                        .get::<Option<i64>, _>("trial_ends_at_unix")
+                        .map(|value| value as u64),
+                    status: match row.get::<String, _>("status").as_str() {
+                        "active" => crate::entitlement::EntitlementStatus::Active,
+                        "trial" => crate::entitlement::EntitlementStatus::Trial,
+                        "suspended" => crate::entitlement::EntitlementStatus::Suspended,
+                        _ => crate::entitlement::EntitlementStatus::Expired,
+                    },
+                });
+            }
+            Ok(out)
         })
     }
 
@@ -167,7 +265,7 @@ impl TenantStore for PgCatalog {
             let now = forge_auth::unix_now();
             // One transaction: tenant row, products, root department and the
             // bootstrap membership commit together. No role row is issued: a
-            // tenant's roles come from the product system-role sync and from
+            // tenant's authority comes from the built-in Owner role and from
             // in-product business roles.
             let mut tx = self.db.pool().begin().await.map_err(map)?;
 
@@ -191,23 +289,13 @@ impl TenantStore for PgCatalog {
             .await
             .map_err(map)?;
 
-            sqlx::query("DELETE FROM forge_tenant_products WHERE tenant_id=$1")
-                .bind(&tenant.id)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-            for product_id in &product_ids {
-                sqlx::query(
-                    "INSERT INTO forge_tenant_products (tenant_id, product_id, assigned_at)
-                     VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
-                )
-                .bind(&tenant.id)
-                .bind(product_id)
-                .bind(now as i64)
-                .execute(&mut *tx)
-                .await
-                .map_err(map)?;
-            }
+            reconcile_pg_instances(
+                &mut tx,
+                &tenant.id,
+                &product_ids,
+                (now as i64).saturating_mul(1000),
+            )
+            .await?;
 
             let root_dept_id = if tenant_id == forge_kernel::core::SINGLE_TENANT_ID {
                 "root".to_string()
@@ -273,4 +361,66 @@ impl TenantStore for PgCatalog {
             })
         })
     }
+}
+
+fn instance_from_row(row: &sqlx::postgres::PgRow) -> Result<TenantProductInstance, String> {
+    let status_raw: String = row.try_get("status").map_err(catalog_db)?;
+    Ok(TenantProductInstance {
+        id: row.try_get("id").map_err(catalog_db)?,
+        tenant_id: row.try_get("tenant_id").map_err(catalog_db)?,
+        product_id: row.try_get("product_id").map_err(catalog_db)?,
+        status: TenantProductStatus::parse(&status_raw)
+            .unwrap_or(TenantProductStatus::Uninstalled),
+        assigned_at_unix_ms: row.try_get("assigned_at_unix_ms").map_err(catalog_db)?,
+        updated_at_unix_ms: row.try_get("updated_at_unix_ms").map_err(catalog_db)?,
+    })
+}
+
+async fn reconcile_pg_instances(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: &str,
+    product_ids: &[String],
+    now_ms: i64,
+) -> Result<(), String> {
+    let existing = sqlx::query(
+        "SELECT product_id FROM forge_tenant_product_instances WHERE tenant_id=$1",
+    )
+    .bind(tenant_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(catalog_db)?;
+    for row in existing {
+        let product_id: String = row.get("product_id");
+        if !product_ids.iter().any(|id| id == &product_id) {
+            sqlx::query(
+                "UPDATE forge_tenant_product_instances
+                 SET status='uninstalled', updated_at_unix_ms=$3
+                 WHERE tenant_id=$1 AND product_id=$2 AND status <> 'uninstalled'",
+            )
+            .bind(tenant_id)
+            .bind(&product_id)
+            .bind(now_ms)
+            .execute(&mut **tx)
+            .await
+            .map_err(catalog_db)?;
+        }
+    }
+    for product_id in product_ids {
+        let id = tenant_product_instance_id(tenant_id, product_id);
+        sqlx::query(
+            "INSERT INTO forge_tenant_product_instances
+                (id, tenant_id, product_id, status, assigned_at_unix_ms, updated_at_unix_ms)
+             VALUES ($1,$2,$3,'active',$4,$4)
+             ON CONFLICT (tenant_id, product_id) DO UPDATE SET
+                status='active', updated_at_unix_ms=EXCLUDED.updated_at_unix_ms",
+        )
+        .bind(&id)
+        .bind(tenant_id)
+        .bind(product_id)
+        .bind(now_ms)
+        .execute(&mut **tx)
+        .await
+        .map_err(catalog_db)?;
+    }
+    Ok(())
 }

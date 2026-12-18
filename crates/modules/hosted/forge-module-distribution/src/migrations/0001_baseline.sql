@@ -1,4 +1,5 @@
 CREATE TABLE public.distribution_rule (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     tenant_id text,
     enabled boolean DEFAULT false NOT NULL,
@@ -34,9 +35,10 @@ CREATE TABLE public.distribution_rule (
 );
 
 CREATE UNIQUE INDEX distribution_rule_tenant_uniq
-    ON public.distribution_rule USING btree (COALESCE(tenant_id, ''::text));
+    ON public.distribution_rule USING btree (tenant_product_id, COALESCE(tenant_id, ''::text));
 
 CREATE TABLE public.distribution_level (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     tenant_id text NOT NULL,
     name text NOT NULL,
@@ -72,11 +74,12 @@ CREATE TABLE public.distribution_level (
 );
 
 CREATE UNIQUE INDEX distribution_level_rank_uniq
-    ON public.distribution_level USING btree (tenant_id, rank);
+    ON public.distribution_level USING btree (tenant_id, tenant_product_id, rank);
 CREATE INDEX distribution_level_default_idx
     ON public.distribution_level USING btree (tenant_id, is_default);
 
 CREATE TABLE public.distribution_region_agent (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     tenant_id text NOT NULL,
     region_level text NOT NULL,
@@ -97,11 +100,12 @@ CREATE TABLE public.distribution_region_agent (
 );
 
 CREATE UNIQUE INDEX distribution_region_agent_uniq
-    ON public.distribution_region_agent USING btree (tenant_id, region_level, region_code);
+    ON public.distribution_region_agent USING btree (tenant_id, tenant_product_id, region_level, region_code);
 CREATE INDEX distribution_region_agent_member_idx
     ON public.distribution_region_agent USING btree (tenant_id, member_id);
 
 CREATE TABLE public.distribution_member (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     tenant_id text NOT NULL,
     member_id text NOT NULL,
     invite_code text NOT NULL,
@@ -112,19 +116,20 @@ CREATE TABLE public.distribution_member (
     level_manual boolean DEFAULT false NOT NULL,
     level_changed_at_unix_ms bigint DEFAULT 0 NOT NULL,
     joined_at_unix_ms bigint DEFAULT 0 NOT NULL,
-    CONSTRAINT distribution_member_pkey PRIMARY KEY (tenant_id, member_id),
+    CONSTRAINT distribution_member_pkey PRIMARY KEY (tenant_id, tenant_product_id, member_id),
     CONSTRAINT distribution_member_status_check CHECK ((status = ANY (ARRAY['active'::text, 'disabled'::text]))),
     CONSTRAINT distribution_member_depth_check CHECK ((depth >= 1 AND depth <= 3))
 );
 
 CREATE UNIQUE INDEX distribution_member_invite_uniq
-    ON public.distribution_member USING btree (tenant_id, invite_code);
+    ON public.distribution_member USING btree (tenant_id, tenant_product_id, invite_code);
 CREATE INDEX distribution_member_inviter_idx
     ON public.distribution_member USING btree (tenant_id, inviter_id);
 CREATE INDEX distribution_member_level_idx
     ON public.distribution_member USING btree (tenant_id, level_id);
 
 CREATE TABLE public.distribution_account (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     tenant_id text NOT NULL,
     member_id text NOT NULL,
     frozen_cents bigint DEFAULT 0 NOT NULL,
@@ -132,10 +137,11 @@ CREATE TABLE public.distribution_account (
     withdrawn_cents bigint DEFAULT 0 NOT NULL,
     version bigint DEFAULT 1 NOT NULL,
     updated_at_unix_ms bigint DEFAULT 0 NOT NULL,
-    CONSTRAINT distribution_account_pkey PRIMARY KEY (tenant_id, member_id)
+    CONSTRAINT distribution_account_pkey PRIMARY KEY (tenant_id, tenant_product_id, member_id)
 );
 
 CREATE TABLE public.distribution_catalog_rule (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     tenant_id text NOT NULL,
     source_module text NOT NULL,
@@ -165,11 +171,12 @@ CREATE TABLE public.distribution_catalog_rule (
 );
 
 CREATE UNIQUE INDEX distribution_catalog_rule_uniq
-    ON public.distribution_catalog_rule USING btree (tenant_id, source_module, subject_kind, subject_id, level_id) NULLS NOT DISTINCT;
+    ON public.distribution_catalog_rule USING btree (tenant_id, tenant_product_id, source_module, subject_kind, subject_id, level_id) NULLS NOT DISTINCT;
 CREATE INDEX distribution_catalog_rule_source_idx
     ON public.distribution_catalog_rule USING btree (tenant_id, source_module);
 
 CREATE TABLE public.distribution_commission (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     tenant_id text NOT NULL,
     source_module text NOT NULL,
@@ -202,13 +209,14 @@ CREATE TABLE public.distribution_commission (
 );
 
 CREATE UNIQUE INDEX distribution_commission_source_uniq
-    ON public.distribution_commission USING btree (tenant_id, source_module, source_id, receiver_id, kind, tier, region_level) NULLS NOT DISTINCT;
+    ON public.distribution_commission USING btree (tenant_id, tenant_product_id, source_module, source_id, receiver_id, kind, tier, region_level) NULLS NOT DISTINCT;
 CREATE INDEX distribution_commission_receiver_idx
     ON public.distribution_commission USING btree (tenant_id, receiver_id, status, created_at_unix_ms DESC);
 CREATE INDEX distribution_commission_release_idx
     ON public.distribution_commission USING btree (status, available_at_unix_ms);
 
 CREATE TABLE public.distribution_ledger (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     tenant_id text NOT NULL,
     member_id text NOT NULL,
@@ -225,6 +233,7 @@ CREATE INDEX distribution_ledger_member_idx
     ON public.distribution_ledger USING btree (tenant_id, member_id, created_at_unix_ms DESC);
 
 CREATE TABLE public.distribution_withdrawal (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     tenant_id text NOT NULL,
     member_id text NOT NULL,
@@ -249,3 +258,14 @@ CREATE INDEX distribution_withdrawal_member_idx
     ON public.distribution_withdrawal USING btree (tenant_id, member_id, created_at_unix_ms DESC);
 CREATE INDEX distribution_withdrawal_status_idx
     ON public.distribution_withdrawal USING btree (tenant_id, status, created_at_unix_ms DESC);
+
+-- TenantProduct instance scope indexes (2026-12-18)
+CREATE INDEX distribution_rule_tenant_product_idx ON public.distribution_rule USING btree (tenant_product_id);
+CREATE INDEX distribution_level_tenant_product_idx ON public.distribution_level USING btree (tenant_product_id);
+CREATE INDEX distribution_region_agent_tenant_product_idx ON public.distribution_region_agent USING btree (tenant_product_id);
+CREATE INDEX distribution_member_tenant_product_idx ON public.distribution_member USING btree (tenant_product_id);
+CREATE INDEX distribution_account_tenant_product_idx ON public.distribution_account USING btree (tenant_product_id);
+CREATE INDEX distribution_catalog_rule_tenant_product_idx ON public.distribution_catalog_rule USING btree (tenant_product_id);
+CREATE INDEX distribution_commission_tenant_product_idx ON public.distribution_commission USING btree (tenant_product_id);
+CREATE INDEX distribution_ledger_tenant_product_idx ON public.distribution_ledger USING btree (tenant_product_id);
+CREATE INDEX distribution_withdrawal_tenant_product_idx ON public.distribution_withdrawal USING btree (tenant_product_id);

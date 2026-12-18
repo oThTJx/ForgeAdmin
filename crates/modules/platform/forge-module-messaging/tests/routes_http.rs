@@ -46,24 +46,13 @@ fn user_with(perms: &[&str]) -> CurrentUser {
     
         tenant: forge_auth::TenantBinding::single_default(),
         product_id: None,
+            effective_permissions: None,
         }
 }
 
 fn auth_session(user: &CurrentUser) -> AuthSession {
     AuthSession {
-        session: SessionRecord {
-            session_id: user.session_id.clone(),
-            user_id: user.user.id.clone(),
-            permissions: user.user.permissions.clone(),
-            perm_version: user.user.perm_version,
-            entry_id: None,
-            created_at_unix: 0,
-            expires_at_unix: None,
-            tenant: forge_auth::TenantBinding::single_default(),
-
-        product_id: None,
-
-        },
+        session: SessionRecord::build(user.session_id.clone(), user.user.id.clone(), user.user.permissions.clone(), user.user.perm_version, None, 0, None, user.tenant.clone(), user.product_id.clone()).expect("valid session"),
         user: user.user.clone(),
         identity: user.identity.clone(),
     }
@@ -137,6 +126,72 @@ fn request(method: &str, uri: &str, user: Option<&CurrentUser>, body: Value) -> 
 async fn json_body(res: axum::response::Response) -> Value {
     let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
     serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+}
+
+fn platform_user(perms: &[&str]) -> CurrentUser {
+    let mut user = user_with(perms);
+    user.tenant = forge_auth::TenantBinding::Global;
+    user.user.is_super_admin = true;
+    user
+}
+
+#[tokio::test]
+async fn control_inbox_hides_tenant_rows() {
+    let h = harness();
+    h.inbox
+        .create(InboxRecord::new(
+            &Recipient::operator_deployment("u1"),
+            "deploy",
+            "body",
+            1,
+        ))
+        .await
+        .unwrap();
+    h.inbox
+        .create(InboxRecord::new(
+            &Recipient::operator_in("default", "u1"),
+            "tenant",
+            "body",
+            2,
+        ))
+        .await
+        .unwrap();
+
+    let control = platform_user(&["messaging.inbox.read"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/admin/messaging/inbox",
+            Some(&control),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_body(res).await;
+    assert_eq!(body["total"], json!(1));
+    assert_eq!(body["data"][0]["title"], json!("deploy"));
+    assert_eq!(body["data"][0]["data_scope"], json!("deployment"));
+
+    let tenant = user_with(&["messaging.inbox.read"]);
+    let res = h
+        .router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/admin/messaging/inbox",
+            Some(&tenant),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body = json_body(res).await;
+    assert_eq!(body["total"], json!(1));
+    assert_eq!(body["data"][0]["title"], json!("tenant"));
+    assert_eq!(body["data"][0]["data_scope"], json!("tenant"));
 }
 
 #[tokio::test]

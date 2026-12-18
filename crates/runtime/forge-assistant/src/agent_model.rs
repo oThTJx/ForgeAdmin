@@ -233,6 +233,11 @@ pub fn call_context_from(request: &ModelRequest) -> CallContext {
         .get("tenant_id")
         .and_then(Value::as_str)
         .map(str::to_string);
+    ctx.tenant_product_id = request
+        .metadata
+        .get("tenant_product_id")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     ctx.deadline_unix_ms = request
         .metadata
         .get("deadline_unix_ms")

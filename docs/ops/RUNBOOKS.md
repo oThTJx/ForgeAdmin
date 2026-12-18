@@ -215,3 +215,49 @@ for scrape targets and alert thresholds. Health probes: `GET /health` (liveness)
 
 The worker refreshes the file mtime/contents while `run_forever` is alive. Alert if
 mtime older than `2 × FORGE_JOB_IDLE_MS` (idle sleep) + 30s slack.
+## Platform secrets (AEAD envelope)
+
+Vault secrets (i/credential/<id>, integration keys) are sealed with
+AES-256-GCM before they reach the backing store; identity is the
+`FORGE_SECRET_ENVELOPE_KEY` (64 hex chars) plus
+`FORGE_SECRET_ENVELOPE_VERSION` (default 1). Environment references are never
+sealed.
+
+| | |
+|--|--|
+| **Symptom** | `SECRET_DECRYPT_FAILED` / `secret_previous_key_expired` on resolve, or every AI credential fails after a deploy |
+| **Diagnose** | Check `FORGE_SECRET_ENVELOPE_KEY` length/content (64 hex chars) and that the version matches the one used when the row was written (`forge_platform_secrets.version`); `FORGE_SECRET_ENVELOPE_KEY` absent means the store is unwrapped, so previously sealed rows cannot be read |
+| **Remediate** | Restore the exact key first. To rotate: deploy the new key as the current version, keep the old key usable by extending its window (`EnvelopeSecretStore::rotate` semantics) until re-writes finish, then re-save credentials through the Admin UI, then drop the old key |
+| **Verify** | `resolve` returns the plaintext, no `SECRET_DECRYPT_FAILED` in logs, an AI call succeeds |
+
+Rows live in `forge_platform_secrets` (ciphertext bytes only); a backup without
+the key material is unrecoverable, so store the key with the same care as the
+database.
+
+## Webhooks
+
+Delivery worker runs only when `FORGE_WEBHOOK_SECRET` is set (loopback hosts
+never send by default). Tuning: `FORGE_WEBHOOK_MAX_ATTEMPTS` (5),
+`FORGE_WEBHOOK_BATCH` (20), `FORGE_WEBHOOK_INTERVAL_SECS` (15),
+`FORGE_WEBHOOK_TIMEOUT_SECS` (10); `0` means "use the default".
+
+| | |
+|--|--|
+| **Symptom** | Subscriber misses events; deliveries pile up; receiver rejects signatures |
+| **Diagnose** | `forge_webhook_deliveries` rows with `state='pending'` and growing `attempts`; `forge_domain_failures_total{kind="webhook"}` for failure counts (there is no per-delivery gauge yet); worker logs `webhook pass` (delivered/retried/dead); receiver must verify `x-forge-signature: sha256=<hmac>` over the raw body with the same secret |
+| **Remediate** | Fix the receiver or the URL, then let backoff retry; a delivery that reached `dead` needs an explicit requeue after the cause is fixed; never change `FORGE_WEBHOOK_SECRET` without rotating on the receiver at the same time |
+| **Verify** | New event is delivered once, `dead` count stops growing, signature check passes |
+
+## Tenant retention
+
+`system.tenant.purge` runs daily. It is **dry-run** unless
+`FORGE_TENANT_PURGE_APPLY=1`; the window is
+`FORGE_TENANT_RETENTION_DAYS` (default 30) measured from the tenant's
+`updated_at`.
+
+| | |
+|--|--|
+| **Symptom** | A deleted tenant still lists data, or a tenant vanished too early |
+| **Diagnose** | Job run result shows `due` / `purged` / `applied`; check tenant status (`PendingDeletion`) and `updated_at` |
+| **Remediate** | Dry-run first, export via `POST /admin/tenants/{id}/export`, then enable `FORGE_TENANT_PURGE_APPLY` for one pass and turn it back off |
+| **Verify** | Exported archive exists, run reports `applied: true` with the expected ids, tenant no longer listed |

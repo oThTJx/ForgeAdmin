@@ -1,5 +1,5 @@
-//! Tenant sessions carry the bound membership's permission snapshot, not the
-//! account-level union across every tenant.
+//! Sessions carry no permission snapshot; authenticated principals resolve
+//! authorization from the directory/catalog on every request.
 
 use forge_auth::{
     AuthService, MemorySessionStore, MemoryUserDirectory, SessionRecord, SessionStore,
@@ -8,7 +8,7 @@ use forge_auth::{
 use forge_kernel::core::{AttrMap, Identity};
 
 #[tokio::test]
-async fn tenant_session_uses_membership_snapshot() {
+async fn session_does_not_store_a_permission_snapshot() {
     let users = std::sync::Arc::new(MemoryUserDirectory::new());
     let sessions = std::sync::Arc::new(MemorySessionStore::new());
     users
@@ -28,23 +28,28 @@ async fn tenant_session_uses_membership_snapshot() {
         .await
         .unwrap();
     sessions
-        .create(SessionRecord {
-            session_id: "s1".into(),
-            user_id: "u1".into(),
-            permissions: vec!["membership.only".into()],
-            perm_version: 1,
-            entry_id: Some("admin".into()),
-            created_at_unix: 0,
-            expires_at_unix: None,
-            tenant: TenantBinding::tenant("t1"),
-            product_id: None,
-        })
+        .create(
+            SessionRecord::build(
+                "s1",
+                "u1",
+                vec!["membership.only".into()],
+                1,
+                Some("admin".into()),
+                0,
+                None,
+                TenantBinding::tenant("t1"),
+                None,
+            )
+            .unwrap(),
+        )
         .await
         .unwrap();
 
     let auth = AuthService::new(users, sessions);
     let (_session, user, identity) = auth.authenticate("s1").await.unwrap();
-    assert_eq!(user.permissions, vec!["membership.only".to_string()]);
+    // The directory account is the authority; the session never overrides it
+    // with a stale snapshot.
+    assert_eq!(user.permissions, vec!["account.union".to_string()]);
     assert_eq!(identity.user_id.as_deref(), Some("u1"));
     let _ = Identity::default();
 }

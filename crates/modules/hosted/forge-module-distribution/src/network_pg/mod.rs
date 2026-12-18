@@ -230,7 +230,7 @@ async fn ensure_account_tx(
 ) -> Result<DistributionAccount, ApiError> {
     sqlx::query(
         "INSERT INTO distribution_account (tenant_id, member_id)
-         VALUES ($1,$2) ON CONFLICT (tenant_id, member_id) DO NOTHING",
+         VALUES ($1,$2) ON CONFLICT (tenant_id, tenant_product_id, member_id) DO NOTHING",
     )
     .bind(tenant_id)
     .bind(member_id)

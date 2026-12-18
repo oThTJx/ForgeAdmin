@@ -57,6 +57,8 @@ describe("menu-admin-model", () => {
     expect(body).not.toHaveProperty("owner_id");
     expect(body).not.toHaveProperty("admin_edited");
     expect(body.enabled).toBe(false);
+    expect(body.surface).toBe("control");
+    expect(menuNodeToWrite({ ...node, surface: "base" }).surface).toBe("base");
   });
 
   it("rejects field combinations before submit", () => {

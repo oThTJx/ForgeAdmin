@@ -2,8 +2,8 @@
 #![cfg(feature = "postgres")]
 
 use crate::store::{
-    CompleteOutcome, FileFuture, FileListQuery, FilePage, FileRecord, FileResult, FileStore,
-    FileUploadIntent, UploadDelivery, UploadIntentPhase,
+    CompleteOutcome, FileDataScope, FileFuture, FileListQuery, FilePage, FileRecord, FileResult,
+    FileStore, FileUploadIntent, UploadDelivery, UploadIntentPhase,
 };
 use crate::{EffectiveUploadPolicy, FileFormat};
 use forge_data_postgres::PgDatabase;
@@ -34,8 +34,14 @@ CREATE TABLE IF NOT EXISTS forge_files (
     image_width INTEGER,
     image_height INTEGER,
     image_pixels BIGINT,
+    data_scope TEXT NOT NULL DEFAULT 'tenant',
     tenant_id TEXT NOT NULL DEFAULT 'default',
-    deleted_at_unix BIGINT
+    deleted_at_unix BIGINT,
+    CONSTRAINT forge_files_data_scope_check CHECK (data_scope IN ('deployment', 'tenant')),
+    CONSTRAINT forge_files_scope_tenant_ck CHECK (
+        (data_scope = 'deployment' AND tenant_id = '')
+        OR (data_scope = 'tenant' AND tenant_id <> '')
+    )
 );
 CREATE INDEX IF NOT EXISTS forge_files_created_idx
     ON forge_files (created_at_unix DESC);
@@ -64,9 +70,15 @@ CREATE TABLE IF NOT EXISTS forge_file_upload_intents (
     upload_lease_until_unix BIGINT,
     uploaded_at_unix BIGINT,
     expected_sha256 TEXT,
+    data_scope TEXT NOT NULL DEFAULT 'tenant',
     tenant_id TEXT NOT NULL DEFAULT 'default',
     delivery TEXT NOT NULL DEFAULT 'api_proxy',
-    file_id TEXT
+    file_id TEXT,
+    CONSTRAINT forge_file_upload_intents_data_scope_check CHECK (data_scope IN ('deployment', 'tenant')),
+    CONSTRAINT forge_file_upload_intents_scope_tenant_ck CHECK (
+        (data_scope = 'deployment' AND tenant_id = '')
+        OR (data_scope = 'tenant' AND tenant_id <> '')
+    )
 );
 CREATE INDEX IF NOT EXISTS forge_file_upload_intents_owner_idx
     ON forge_file_upload_intents (uploaded_by, expires_at_unix);
@@ -144,6 +156,10 @@ fn record_from_row(row: &sqlx::postgres::PgRow) -> FileResult<FileRecord> {
             .try_get::<Option<i64>, _>("image_pixels")
             .map_err(|e| e.to_string())?
             .map(|value| value as u64),
+        data_scope: {
+            let raw: String = row.try_get("data_scope").map_err(|e| e.to_string())?;
+            FileDataScope::parse_or_tenant(&raw)
+        },
         tenant_id: row.try_get("tenant_id").map_err(|e| e.to_string())?,
         deleted_at_unix: row
             .try_get::<Option<i64>, _>("deleted_at_unix")
@@ -167,6 +183,10 @@ fn intent_from_row(row: &sqlx::postgres::PgRow) -> FileResult<FileUploadIntent> 
             .map_err(|e| e.to_string())? as u64,
         expected_sha256: row.try_get("expected_sha256").map_err(|e| e.to_string())?,
         uploaded_by: row.try_get("uploaded_by").map_err(|e| e.to_string())?,
+        data_scope: {
+            let raw: String = row.try_get("data_scope").map_err(|e| e.to_string())?;
+            FileDataScope::parse_or_tenant(&raw)
+        },
         tenant_id: row.try_get("tenant_id").map_err(|e| e.to_string())?,
         delivery: delivery_from_db(&delivery)?,
         file_id: row.try_get("file_id").map_err(|e| e.to_string())?,
@@ -200,9 +220,9 @@ fn intent_from_row(row: &sqlx::postgres::PgRow) -> FileResult<FileUploadIntent> 
 }
 
 const SELECT_COLS: &str =
-    "id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels, tenant_id, deleted_at_unix";
+    "id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels, data_scope, tenant_id, deleted_at_unix";
 
-const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, expected_sha256, uploaded_by, tenant_id, delivery, file_id, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix";
+const INTENT_COLS: &str = "id, object_key, filename, content_type, expected_size, expected_sha256, uploaded_by, data_scope, tenant_id, delivery, file_id, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix";
 
 fn now_unix() -> i64 {
     std::time::SystemTime::now()

@@ -29,8 +29,20 @@ pub struct ApiKeyMetadata {
     pub scopes: Vec<String>,
     /// Trusted tenant boundary: `Tenant(id)` or explicit platform `Global`.
     pub tenant: TenantScope,
+    /// Optional tenant-product instance this key is confined to.
+    pub tenant_product_id: Option<String>,
+    /// Optional feature (application) this key is confined to.
+    pub feature: Option<String>,
     pub expires_at: Option<u64>,
     pub last_used_at: Option<u64>,
+}
+
+/// Per-request scope the caller wants to reach with this key.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RequestContext {
+    pub tenant: Option<String>,
+    pub tenant_product_id: Option<String>,
+    pub feature: Option<String>,
 }
 
 /// One-time view of a newly issued key.
@@ -62,6 +74,12 @@ pub enum ApiKeyError {
     InsufficientScope { missing: String },
     #[error("api key not found")]
     NotFound,
+    #[error("api key tenant does not match the request")]
+    TenantMismatch,
+    #[error("api key product does not match the request")]
+    ProductMismatch,
+    #[error("api key feature does not match the request")]
+    FeatureMismatch,
     #[error("{0}")]
     Message(String),
 }
@@ -76,6 +94,9 @@ impl From<ApiKeyError> for AuthError {
                 AuthError::Unauthorized("api key inactive")
             }
             ApiKeyError::InsufficientScope { .. } => AuthError::Forbidden("api_key.scope"),
+            ApiKeyError::TenantMismatch
+            | ApiKeyError::ProductMismatch
+            | ApiKeyError::FeatureMismatch => AuthError::Forbidden("api_key.binding"),
             ApiKeyError::Message(m) => AuthError::Message(m),
         }
     }
@@ -111,6 +132,19 @@ impl ApiKeyAuthenticator {
         expires_at: Option<u64>,
         tenant: TenantScope,
     ) -> AuthResult<IssuedApiKey> {
+        self.issue_scoped(actor, scopes, expires_at, tenant, None, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn issue_scoped(
+        &self,
+        actor: impl Into<String>,
+        scopes: impl IntoIterator<Item = impl Into<String>>,
+        expires_at: Option<u64>,
+        tenant: TenantScope,
+        tenant_product_id: Option<String>,
+        feature: Option<String>,
+    ) -> AuthResult<IssuedApiKey> {
         let actor = actor.into();
         let mut scopes: Vec<String> = scopes.into_iter().map(Into::into).collect();
         scopes.sort();
@@ -127,6 +161,8 @@ impl ApiKeyAuthenticator {
             actor,
             scopes,
             tenant,
+            tenant_product_id,
+            feature,
             expires_at,
             last_used_at: None,
         };
@@ -202,6 +238,36 @@ impl ApiKeyAuthenticator {
         let record = by_id.get_mut(id).ok_or(ApiKeyError::NotFound)?;
         record.revoked = true;
         Ok(())
+    }
+
+    /// Authenticate and enforce the key's tenant / product / feature binding.
+    ///
+    /// A key bound to a tenant can only be used with that exact tenant in
+    /// context; a missing context value fails closed (it cannot prove the
+    /// request is inside the binding).
+    pub fn validate(
+        &self,
+        raw_key: &str,
+        required_scopes: &[impl AsRef<str>],
+        context: &RequestContext,
+    ) -> Result<ApiKeyMetadata, ApiKeyError> {
+        let metadata = self.authenticate(raw_key, required_scopes)?;
+        if let TenantScope::Tenant(tenant) = &metadata.tenant {
+            if context.tenant.as_deref() != Some(tenant.as_str()) {
+                return Err(ApiKeyError::TenantMismatch);
+            }
+        }
+        if let Some(bound) = &metadata.tenant_product_id {
+            if context.tenant_product_id.as_deref() != Some(bound.as_str()) {
+                return Err(ApiKeyError::ProductMismatch);
+            }
+        }
+        if let Some(bound) = &metadata.feature {
+            if context.feature.as_deref() != Some(bound.as_str()) {
+                return Err(ApiKeyError::FeatureMismatch);
+            }
+        }
+        Ok(metadata)
     }
 
     pub fn metadata(&self, id: &str) -> Option<ApiKeyMetadata> {

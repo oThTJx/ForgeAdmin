@@ -39,6 +39,7 @@ pub fn encode(ids: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::RoleScope;
 
     fn dept(id: &str, parent: Option<&str>) -> DeptRecord {
         DeptRecord {
@@ -47,6 +48,7 @@ mod tests {
             name: id.into(),
             sort: 0,
             status: "active".into(),
+            data_scope: RoleScope::Tenant,
             tenant_id: None,
         }
     }

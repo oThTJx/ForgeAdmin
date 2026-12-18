@@ -5,7 +5,8 @@ mod support;
 use axum::Router;
 use forge_admin_runtime::{MemoryAuditLog, SharedAudit};
 use forge_auth::{
-    shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory, UserAccount, UserStatus,
+    shared_auth, AuthService, MemorySessionStore, MemoryUserDirectory, SessionStore, TenantBinding,
+    UserAccount, UserStatus,
 };
 use forge_contracts::storage::{
     ObjectByteStream, ObjectKey, ObjectMetadata, ObjectRead, ObjectStore, ObjectStoreError,
@@ -225,6 +226,13 @@ fn record(id: &str, key: &str, provider: &str, fingerprint: &str) -> FileRecord 
     record_in("default", id, key, provider, fingerprint)
 }
 
+fn record_deployment(id: &str, key: &str, provider: &str, fingerprint: &str) -> FileRecord {
+    let mut row = record_in("", id, key, provider, fingerprint);
+    row.data_scope = forge_module_storage::FileDataScope::Deployment;
+    row.tenant_id = String::new();
+    row
+}
+
 fn record_in(tenant: &str, id: &str, key: &str, provider: &str, fingerprint: &str) -> FileRecord {
     FileRecord {
         id: id.into(),
@@ -243,9 +251,19 @@ fn record_in(tenant: &str, id: &str, key: &str, provider: &str, fingerprint: &st
         image_width: Some(1),
         image_height: Some(1),
         image_pixels: Some(1),
+        data_scope: forge_module_storage::FileDataScope::Tenant,
         tenant_id: tenant.into(),
         deleted_at_unix: None,
     }
+}
+
+async fn rebind_session_global(sessions: &MemorySessionStore, session_id: &str) {
+    let mut record = sessions.get(session_id).await.unwrap().unwrap();
+    record.tenant = TenantBinding::Global;
+    // Re-derive the shell after the rebind: `create` validates scope against the
+    // binding, so a stale `tenant_base` scope would be rejected.
+    let record = record.with_inferred_shell().unwrap();
+    sessions.create(record).await.unwrap();
 }
 
 async fn put_object(objects: &FakeObjectStore, key: &str, bytes: &[u8], content_type: &str) {
@@ -262,7 +280,7 @@ async fn put_object(objects: &FakeObjectStore, key: &str, bytes: &[u8], content_
 async fn tenant_fixture() -> Fixture {
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
-    let service = AuthService::new(users.clone(), sessions);
+    let service = AuthService::new(users.clone(), sessions.clone());
     let password = service.hash_password("secret").unwrap();
     let mut alice_attrs = AttrMap::new();
     alice_attrs.insert("tenant", "tenant-a");
@@ -285,8 +303,8 @@ async fn tenant_fixture() -> Fixture {
             attrs: alice_attrs,
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        
-            is_super_admin: false,})
+            is_super_admin: false,
+        })
         .await
         .unwrap();
     users
@@ -301,13 +319,19 @@ async fn tenant_fixture() -> Fixture {
             attrs: bob_attrs,
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        
-            is_super_admin: false,})
+            is_super_admin: false,
+        })
         .await
         .unwrap();
     let auth = shared_auth(service);
     let session = auth.login("alice", "secret").await.unwrap().session_id;
     let other_session = auth.login("bob", "secret").await.unwrap().session_id;
+    let mut alice_session = sessions.get(&session).await.unwrap().unwrap();
+    alice_session.tenant = TenantBinding::tenant("tenant-a");
+    sessions.create(alice_session).await.unwrap();
+    let mut bob_session = sessions.get(&other_session).await.unwrap().unwrap();
+    bob_session.tenant = TenantBinding::tenant("tenant-b");
+    sessions.create(bob_session).await.unwrap();
     let objects = FakeObjectStore::new();
     let metadata = MemoryFileStore::shared();
     let registry = Arc::new(ObjectStoreRegistry::single(
@@ -642,6 +666,7 @@ async fn renamed_image_is_deleted_and_never_enters_file_catalog() {
         fixture
             .metadata
             .list(forge_module_storage::FileListQuery {
+                data_scope: None,
                 tenant_id: None,
                 owner_id: None,
                 search: None,
@@ -877,75 +902,12 @@ async fn download_supports_range_etag_and_unicode_filename() {
 }
 
 #[tokio::test]
-async fn tenant_scoped_without_tenant_attr_is_forbidden() {
+async fn tenant_scoped_global_session_stays_deployment_only() {
+    // Platform Global on a tenant_scoped mount still resolves to deployment
+    // domain and never enumerates tenant rows.
     let users = Arc::new(MemoryUserDirectory::new());
     let sessions = Arc::new(MemorySessionStore::new());
-    let service = AuthService::new(users.clone(), sessions);
-    let password = service.hash_password("secret").unwrap();
-    users
-        .upsert(UserAccount {
-            id: "notenant".into(),
-            username: "notenant".into(),
-            password: password.clone(),
-            status: UserStatus::Active,
-            permissions: vec![
-                "storage.access".into(),
-                "storage.upload".into(),
-                "storage.delete".into(),
-            ],
-            perm_version: 1,
-            deleted: false,
-            attrs: AttrMap::new(),
-            allowed_entries: vec![],
-            locale: "zh-CN".into(),
-        
-            is_super_admin: false,})
-        .await
-        .unwrap();
-    let auth = shared_auth(service);
-    let session = auth.login("notenant", "secret").await.unwrap().session_id;
-    let objects = FakeObjectStore::new();
-    let metadata = MemoryFileStore::shared();
-    let registry = Arc::new(ObjectStoreRegistry::single(
-        "local",
-        "local:test",
-        objects.clone(),
-    ));
-    let storage: SharedStorage = Arc::new(StorageState::new(
-        StorageConfig {
-            absolute_max_upload_bytes: 1024 * 1024,
-            absolute_max_image_pixels: 4_000_000,
-        },
-        metadata,
-        Arc::new(MemoryUploadPolicyStore::seeded()),
-        registry,
-        b"upload-test-key".to_vec(),
-    ));
-    let audit: SharedAudit = MemoryAuditLog::shared();
-    let router = storage_app_with_tenant(auth, storage, audit, true);
-
-    let list = call(&router, "GET", "/admin/files", &session, Value::Null).await;
-    assert_eq!(list.status(), StatusCode::FORBIDDEN);
-    let upload = call(
-        &router,
-        "POST",
-        "/admin/files/upload-url",
-        &session,
-        serde_json::json!({
-            "filename": "a.png",
-            "content_type": "image/png",
-            "expected_size": 1
-        }),
-    )
-    .await;
-    assert_eq!(upload.status(), StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn star_permission_can_list_across_tenants() {
-    let users = Arc::new(MemoryUserDirectory::new());
-    let sessions = Arc::new(MemorySessionStore::new());
-    let service = AuthService::new(users.clone(), sessions);
+    let service = AuthService::new(users.clone(), sessions.clone());
     let password = service.hash_password("secret").unwrap();
     users
         .upsert(UserAccount {
@@ -953,25 +915,30 @@ async fn star_permission_can_list_across_tenants() {
             username: "root".into(),
             password: password.clone(),
             status: UserStatus::Active,
-            permissions: vec!["*".into()],
+            permissions: vec![
+                "storage.access".into(),
+                "storage.access.all".into(),
+                "storage.upload".into(),
+            ],
             perm_version: 1,
             deleted: false,
             attrs: AttrMap::new(),
             allowed_entries: vec![],
             locale: "zh-CN".into(),
-        
-            is_super_admin: false,})
+            is_super_admin: true,
+        })
         .await
         .unwrap();
     let auth = shared_auth(service);
-    let session = auth.login("root", "secret").await.unwrap().session_id;
+    let root_session = auth.login("root", "secret").await.unwrap().session_id;
+    rebind_session_global(&sessions, &root_session).await;
+
     let objects = FakeObjectStore::new();
     let metadata = MemoryFileStore::shared();
     metadata
-        .insert(record_in(
-            "tenant-a",
-            "f-a",
-            "uploads/f-a.png",
+        .insert(record_deployment(
+            "f-deploy",
+            "deployment/uploads/f-deploy.png",
             "local",
             "local:test",
         ))
@@ -979,9 +946,9 @@ async fn star_permission_can_list_across_tenants() {
         .unwrap();
     metadata
         .insert(record_in(
-            "tenant-b",
-            "f-b",
-            "uploads/f-b.png",
+            "tenant-a",
+            "f-a",
+            "tenant/tenant-a/uploads/f-a.png",
             "local",
             "local:test",
         ))
@@ -1004,8 +971,105 @@ async fn star_permission_can_list_across_tenants() {
     ));
     let audit: SharedAudit = MemoryAuditLog::shared();
     let router = storage_app_with_tenant(auth, storage, audit, true);
+
+    let list = body_json(
+        call(&router, "GET", "/admin/files", &root_session, Value::Null).await,
+    )
+    .await;
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["data"][0]["id"], "f-deploy");
+    let denied = call(
+        &router,
+        "GET",
+        "/admin/files/f-a/download",
+        &root_session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn control_shell_lists_only_deployment_files() {
+    let users = Arc::new(MemoryUserDirectory::new());
+    let sessions = Arc::new(MemorySessionStore::new());
+    let service = AuthService::new(users.clone(), sessions.clone());
+    let password = service.hash_password("secret").unwrap();
+    users
+        .upsert(UserAccount {
+            id: "root".into(),
+            username: "root".into(),
+            password: password.clone(),
+            status: UserStatus::Active,
+            permissions: vec![
+                "*".into(),
+                "storage.access".into(),
+                "storage.access.all".into(),
+                "storage.upload".into(),
+            ],
+            perm_version: 1,
+            deleted: false,
+            attrs: AttrMap::new(),
+            allowed_entries: vec![],
+            locale: "zh-CN".into(),
+            is_super_admin: true,
+        })
+        .await
+        .unwrap();
+    let auth = shared_auth(service);
+    let session = auth.login("root", "secret").await.unwrap().session_id;
+    rebind_session_global(&sessions, &session).await;
+    let objects = FakeObjectStore::new();
+    let metadata = MemoryFileStore::shared();
+    metadata
+        .insert(record_deployment(
+            "f-deploy",
+            "deployment/uploads/f-deploy.png",
+            "local",
+            "local:test",
+        ))
+        .await
+        .unwrap();
+    metadata
+        .insert(record_in(
+            "tenant-a",
+            "f-a",
+            "tenant/tenant-a/uploads/f-a.png",
+            "local",
+            "local:test",
+        ))
+        .await
+        .unwrap();
+    let registry = Arc::new(ObjectStoreRegistry::single(
+        "local",
+        "local:test",
+        objects.clone(),
+    ));
+    let storage: SharedStorage = Arc::new(StorageState::new(
+        StorageConfig {
+            absolute_max_upload_bytes: 1024 * 1024,
+            absolute_max_image_pixels: 4_000_000,
+        },
+        metadata,
+        Arc::new(MemoryUploadPolicyStore::seeded()),
+        registry,
+        b"upload-test-key".to_vec(),
+    ));
+    let audit: SharedAudit = MemoryAuditLog::shared();
+    let router = storage_app(auth, storage, audit);
     let list = body_json(call(&router, "GET", "/admin/files", &session, Value::Null).await).await;
-    assert_eq!(list["total"], 2);
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["data"][0]["id"], "f-deploy");
+    assert_eq!(list["data"][0]["data_scope"], "deployment");
+    let denied = call(
+        &router,
+        "GET",
+        "/admin/files/f-a/download",
+        &session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -1057,6 +1121,7 @@ async fn cross_tenant_complete_is_not_found() {
             expected_size: 1,
             expected_sha256: None,
             uploaded_by: "alice".into(),
+            data_scope: forge_module_storage::FileDataScope::Tenant,
             tenant_id: "tenant-b".into(),
             delivery: UploadDelivery::ApiProxy,
             file_id: None,
@@ -1096,6 +1161,161 @@ async fn list_with_huge_page_number_is_ok() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn tenant_shell_hides_deployment_files() {
+    let fx = tenant_fixture().await;
+    fx.metadata
+        .insert(record_deployment(
+            "f-deploy",
+            "deployment/uploads/f-deploy.png",
+            "local",
+            "local:test",
+        ))
+        .await
+        .unwrap();
+    fx.metadata
+        .insert(record_in(
+            "tenant-a",
+            "f-a",
+            "tenant/tenant-a/uploads/f-a.png",
+            "local",
+            "local:test",
+        ))
+        .await
+        .unwrap();
+    let list =
+        body_json(call(&fx.router, "GET", "/admin/files", &fx.session, Value::Null).await).await;
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["data"][0]["id"], "f-a");
+    let denied = call(
+        &fx.router,
+        "GET",
+        "/admin/files/f-deploy/download",
+        &fx.session,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn upload_url_prefixes_object_key_by_scope() {
+    let users = Arc::new(MemoryUserDirectory::new());
+    let sessions = Arc::new(MemorySessionStore::new());
+    let service = AuthService::new(users.clone(), sessions.clone());
+    let password = service.hash_password("secret").unwrap();
+    users
+        .upsert(UserAccount {
+            id: "root".into(),
+            username: "root".into(),
+            password: password.clone(),
+            status: UserStatus::Active,
+            permissions: vec!["storage.upload".into(), "storage.access".into()],
+            perm_version: 1,
+            deleted: false,
+            attrs: AttrMap::new(),
+            allowed_entries: vec![],
+            locale: "zh-CN".into(),
+            is_super_admin: true,
+        })
+        .await
+        .unwrap();
+    let mut alice_attrs = AttrMap::new();
+    alice_attrs.insert("tenant", "tenant-a");
+    users
+        .upsert(UserAccount {
+            id: "alice".into(),
+            username: "alice".into(),
+            password: password.clone(),
+            status: UserStatus::Active,
+            permissions: vec!["storage.upload".into(), "storage.access".into()],
+            perm_version: 1,
+            deleted: false,
+            attrs: alice_attrs,
+            allowed_entries: vec![],
+            locale: "zh-CN".into(),
+            is_super_admin: false,
+        })
+        .await
+        .unwrap();
+    let auth = shared_auth(service);
+    let control_session = auth.login("root", "secret").await.unwrap().session_id;
+    rebind_session_global(&sessions, &control_session).await;
+    let tenant_session = auth.login("alice", "secret").await.unwrap().session_id;
+    let mut tenant_record = sessions.get(&tenant_session).await.unwrap().unwrap();
+    tenant_record.tenant = TenantBinding::tenant("tenant-a");
+    sessions.create(tenant_record).await.unwrap();
+
+    let objects = FakeObjectStore::new();
+    let metadata = MemoryFileStore::shared();
+    let registry = Arc::new(ObjectStoreRegistry::single(
+        "local",
+        "local:test",
+        objects.clone(),
+    ));
+    let storage: SharedStorage = Arc::new(StorageState::new(
+        StorageConfig {
+            absolute_max_upload_bytes: 1024 * 1024,
+            absolute_max_image_pixels: 4_000_000,
+        },
+        metadata,
+        Arc::new(MemoryUploadPolicyStore::seeded()),
+        registry,
+        b"upload-test-key".to_vec(),
+    ));
+    let audit: SharedAudit = MemoryAuditLog::shared();
+    let control_router = storage_app(auth.clone(), storage.clone(), audit.clone());
+    let tenant_router = storage_app_with_tenant(auth, storage, audit, true);
+
+    let control = body_json(
+        call(
+            &control_router,
+            "POST",
+            "/admin/files/upload-url",
+            &control_session,
+            serde_json::json!({
+                "filename": "a.png",
+                "content_type": "image/png",
+                "expected_size": 5
+            }),
+        )
+        .await,
+    )
+    .await;
+    assert!(
+        control["key"]
+            .as_str()
+            .unwrap()
+            .starts_with("deployment/uploads/"),
+        "control key={}",
+        control["key"]
+    );
+
+    let tenant = body_json(
+        call(
+            &tenant_router,
+            "POST",
+            "/admin/files/upload-url",
+            &tenant_session,
+            serde_json::json!({
+                "filename": "a.png",
+                "content_type": "image/png",
+                "expected_size": 5
+            }),
+        )
+        .await,
+    )
+    .await;
+    assert!(
+        tenant["key"]
+            .as_str()
+            .unwrap()
+            .starts_with("tenant/tenant-a/uploads/"),
+        "tenant key={}",
+        tenant["key"]
+    );
 }
 
 use forge_module_storage::*;

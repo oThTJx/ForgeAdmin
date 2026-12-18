@@ -516,3 +516,174 @@ mod tests {
         assert_eq!(scope.data_scope, DataScope::All);
     }
 }
+
+
+/// Strip tenant-role grants down to the tenant's current ceiling after a
+/// product assignment or capability edit. Owner roles are runtime-computed and
+/// never rewritten. Shared capabilities stay while another assigned product (or
+/// the tenant base) still provides them.
+pub async fn strip_tenant_grants_to_ceiling(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    tenant_id: &str,
+    allowed: &BTreeSet<String>,
+) -> Result<usize, String> {
+    let roles = catalog.list_roles(tenant_id.to_string()).await?;
+    let mut changed = 0;
+    for role in roles {
+        if crate::owner::is_owner_role_id(tenant_id, &role.id) {
+            continue;
+        }
+        let drop: BTreeSet<String> = role
+            .menu_ids
+            .iter()
+            .filter(|id| !allowed.contains(id.as_str()))
+            .cloned()
+            .collect();
+        if drop.is_empty() {
+            continue;
+        }
+        let mut next = role.clone();
+        next.menu_ids = crate::tenant_rbac::strip_menu_ids(&role.menu_ids, &drop);
+        catalog.save_role(next).await?;
+        resync_role_holders(catalog, users, inv, tenant_id, &role.id).await?;
+        changed += 1;
+    }
+    Ok(changed)
+}
+
+/// Strip every tenant's role grants down to the ceiling of its current product
+/// assignments. Returns the tenant ids that were visited. Owner rows stay
+/// runtime-computed and are never rewritten.
+pub async fn strip_all_tenant_grants_to_ceiling(
+    catalog: &dyn CatalogStore,
+    users: &dyn UserDirectory,
+    inv: &dyn SessionInvalidation,
+    products: &crate::product_catalog::ProductCatalog,
+    menus: &[crate::catalog::MenuRecord],
+) -> Result<Vec<String>, String> {
+    use std::collections::BTreeMap;
+    let mut by_tenant: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (tenant_id, product_id) in catalog.list_all_tenant_products().await? {
+        by_tenant.entry(tenant_id).or_default().push(product_id);
+    }
+    let mut affected = Vec::new();
+    for tenant in catalog.list_tenants().await? {
+        let assigned = by_tenant.remove(&tenant.id).unwrap_or_default();
+        let allowed = crate::tenant_rbac::tenant_role_ceiling(&assigned, products, menus);
+        strip_tenant_grants_to_ceiling(catalog, users, inv, &tenant.id, &allowed).await?;
+        affected.push(tenant.id);
+    }
+    Ok(affected)
+}
+
+/// Bump `perm_version` and revoke sessions for every member of `tenant_id`.
+pub async fn revoke_tenant_member_sessions(
+    catalog: &dyn CatalogStore,
+    inv: &dyn SessionInvalidation,
+    tenant_id: &str,
+) -> Result<(), String> {
+    let memberships = catalog
+        .list_memberships_for_tenant(tenant_id.to_string())
+        .await?;
+    let users: BTreeSet<String> = memberships.into_iter().map(|m| m.user_id).collect();
+    for user_id in users {
+        let _ = inv.bump_perm_version(user_id.as_str()).await;
+        let _ = inv.revoke_user_sessions(user_id.as_str()).await;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod cascade_tests {
+    use super::*;
+    use crate::catalog::{MemoryCatalog, RoleRecord, RoleStore};
+    use crate::catalog::MembershipStore;
+    use forge_auth::MemoryUserDirectory;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    struct CountingInvalidation {
+        bumps: AtomicUsize,
+        revokes: AtomicUsize,
+    }
+
+    impl SessionInvalidation for CountingInvalidation {
+        fn revoke_user_sessions<'a>(
+            &'a self,
+            _user_id: &'a str,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>>
+        {
+            Box::pin(async move {
+                self.revokes.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            })
+        }
+
+        fn bump_perm_version<'a>(
+            &'a self,
+            _user_id: &'a str,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64, String>> + Send + 'a>>
+        {
+            Box::pin(async move {
+                self.bumps.fetch_add(1, Ordering::SeqCst);
+                Ok(1)
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn strip_keeps_owner_and_revokes_members_after_ceiling_change() {
+        let catalog = MemoryCatalog::new();
+        catalog
+            .save_role(RoleRecord {
+                id: "r1".into(),
+                tenant_id: Some("t1".into()),
+                menu_ids: vec!["cap.keep".into(), "cap.drop".into()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_role(RoleRecord {
+                id: crate::owner::owner_role_id("t1"),
+                tenant_id: Some("t1".into()),
+                menu_ids: Vec::new(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        catalog
+            .save_membership(crate::catalog::active_membership(
+                "u1",
+                "t1",
+                vec!["r1".into()],
+                None,
+            ))
+            .await
+            .unwrap();
+        let users = MemoryUserDirectory::new();
+        let inv = Arc::new(CountingInvalidation::default());
+        let allowed: BTreeSet<String> = ["cap.keep".to_string()].into_iter().collect();
+        let changed = strip_tenant_grants_to_ceiling(&catalog, &users, inv.as_ref(), "t1", &allowed)
+            .await
+            .unwrap();
+        assert_eq!(changed, 1);
+        let role = catalog.get_role("t1".into(), "r1".into()).await.unwrap().unwrap();
+        assert_eq!(role.menu_ids, vec!["cap.keep".to_string()]);
+        let owner_id = crate::owner::owner_role_id("t1");
+        let owner = catalog
+            .get_role("t1".into(), owner_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(owner.menu_ids.is_empty(), "owner row is never rewritten");
+        revoke_tenant_member_sessions(&catalog, inv.as_ref(), "t1")
+            .await
+            .unwrap();
+        assert_eq!(inv.bumps.load(Ordering::SeqCst), 1);
+        assert_eq!(inv.revokes.load(Ordering::SeqCst), 1);
+    }
+}

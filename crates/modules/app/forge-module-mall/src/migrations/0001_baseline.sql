@@ -3,6 +3,7 @@
 -- deployments manage merchants explicitly.
 
 CREATE TABLE public.mall_merchant (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     name text NOT NULL,
     status text DEFAULT 'active'::text NOT NULL,
@@ -19,6 +20,7 @@ CREATE TABLE public.mall_merchant (
 );
 
 CREATE TABLE public.mall_group_activity (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     name text NOT NULL,
     sku_id text NOT NULL,
@@ -38,6 +40,8 @@ CREATE TABLE public.mall_group_activity (
 );
 
 CREATE TABLE public.mall_group_record (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     activity_id text NOT NULL,
     leader_member_id text NOT NULL,
@@ -52,6 +56,8 @@ CREATE TABLE public.mall_group_record (
 );
 
 CREATE TABLE public.mall_group_member (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     record_id text NOT NULL,
     member_id text NOT NULL,
     order_id text,
@@ -60,6 +66,7 @@ CREATE TABLE public.mall_group_member (
 );
 
 CREATE TABLE public.mall_bargain_activity (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     name text NOT NULL,
     sku_id text NOT NULL,
@@ -81,6 +88,8 @@ CREATE TABLE public.mall_bargain_activity (
 );
 
 CREATE TABLE public.mall_bargain_record (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     activity_id text NOT NULL,
     member_id text NOT NULL,
@@ -96,6 +105,8 @@ CREATE TABLE public.mall_bargain_record (
 );
 
 CREATE TABLE public.mall_bargain_help (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     record_id text NOT NULL,
     helper_member_id text NOT NULL,
@@ -106,6 +117,7 @@ CREATE TABLE public.mall_bargain_help (
 );
 
 CREATE TABLE public.mall_points_activity (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     name text NOT NULL,
     sku_id text NOT NULL,
@@ -123,6 +135,7 @@ CREATE TABLE public.mall_points_activity (
 );
 
 CREATE TABLE public.mall_points_redeem (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     activity_id text NOT NULL,
     tenant_id text NOT NULL,
@@ -137,6 +150,7 @@ CREATE TABLE public.mall_points_redeem (
 CREATE INDEX mall_points_redeem_member_idx
     ON public.mall_points_redeem USING btree (tenant_id, member_id, activity_id, created_at_unix_ms DESC);
 CREATE TABLE public.mall_flash_sale (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     name text NOT NULL,
     starts_at_unix_ms bigint DEFAULT 0 NOT NULL,
@@ -149,6 +163,8 @@ CREATE TABLE public.mall_flash_sale (
 );
 
 CREATE TABLE public.mall_flash_item (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     sale_id text NOT NULL,
     sku_id text NOT NULL,
@@ -164,6 +180,7 @@ CREATE UNIQUE INDEX mall_flash_item_sale_sku_uniq
     ON public.mall_flash_item USING btree (sale_id, sku_id);
 
 CREATE TABLE public.mall_full_reduction (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     name text NOT NULL,
     threshold_cents bigint NOT NULL,
@@ -180,6 +197,7 @@ CREATE TABLE public.mall_full_reduction (
 );
 
 CREATE TABLE public.mall_member_level (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     name text NOT NULL,
     min_growth bigint DEFAULT 0 NOT NULL,
@@ -193,6 +211,7 @@ CREATE TABLE public.mall_member_level (
 );
 
 CREATE TABLE public.mall_member_account (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     tenant_id text NOT NULL,
     member_id text NOT NULL,
     level_id text,
@@ -200,11 +219,12 @@ CREATE TABLE public.mall_member_account (
     points bigint DEFAULT 0 NOT NULL,
     version bigint DEFAULT 1 NOT NULL,
     updated_at_unix_ms bigint DEFAULT 0 NOT NULL,
-    CONSTRAINT mall_member_account_pkey PRIMARY KEY (tenant_id, member_id),
+    CONSTRAINT mall_member_account_pkey PRIMARY KEY (tenant_id, tenant_product_id, member_id),
     CONSTRAINT mall_member_account_points_check CHECK ((points >= 0))
 );
 
 CREATE TABLE public.mall_member_ledger (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     tenant_id text NOT NULL,
     member_id text NOT NULL,
@@ -217,6 +237,7 @@ CREATE TABLE public.mall_member_ledger (
 );
 
 CREATE TABLE public.mall_signin_log (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     tenant_id text NOT NULL,
     member_id text NOT NULL,
@@ -226,6 +247,7 @@ CREATE TABLE public.mall_signin_log (
 );
 
 CREATE TABLE public.mall_brand (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     name text NOT NULL,
     logo_url text,
@@ -238,6 +260,7 @@ CREATE TABLE public.mall_brand (
 );
 
 CREATE TABLE public.mall_freight_template (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     name text NOT NULL,
     base_cents bigint DEFAULT 0 NOT NULL,
@@ -251,6 +274,7 @@ CREATE TABLE public.mall_freight_template (
 );
 
 CREATE TABLE public.mall_category (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     parent_id text,
     name text NOT NULL,
@@ -263,6 +287,7 @@ CREATE TABLE public.mall_category (
 );
 
 CREATE TABLE public.mall_product (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     merchant_id text NOT NULL,
     category_id text,
@@ -286,6 +311,8 @@ CREATE TABLE public.mall_product (
 );
 
 CREATE TABLE public.mall_sku (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     product_id text NOT NULL,
     merchant_id text NOT NULL,
@@ -307,6 +334,7 @@ CREATE TABLE public.mall_sku (
 
 
 CREATE TABLE public.mall_coupon (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     code text NOT NULL,
     name text NOT NULL,
@@ -331,6 +359,7 @@ CREATE TABLE public.mall_coupon (
 );
 
 CREATE TABLE public.mall_coupon_claim (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     coupon_id text NOT NULL,
     tenant_id text NOT NULL,
@@ -343,6 +372,7 @@ CREATE TABLE public.mall_coupon_claim (
 );
 
 CREATE TABLE public.mall_cart_item (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     tenant_id text NOT NULL,
     buyer_id text NOT NULL,
@@ -355,6 +385,8 @@ CREATE TABLE public.mall_cart_item (
 );
 
 CREATE TABLE public.mall_shipment_event (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     shipment_id text NOT NULL,
     status text NOT NULL,
@@ -364,6 +396,7 @@ CREATE TABLE public.mall_shipment_event (
 );
 
 CREATE TABLE public.mall_return_request (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     order_id text NOT NULL,
     order_item_id text NOT NULL,
@@ -381,6 +414,7 @@ CREATE TABLE public.mall_return_request (
 );
 
 CREATE TABLE public.mall_review (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     product_id text NOT NULL,
     order_item_id text NOT NULL,
@@ -399,6 +433,7 @@ CREATE TABLE public.mall_review (
 );
 
 CREATE TABLE public.mall_invoice_request (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     order_id text NOT NULL,
     tenant_id text NOT NULL,
@@ -418,6 +453,8 @@ CREATE TABLE public.mall_invoice_request (
 );
 
 CREATE TABLE public.mall_inventory_ledger (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     sku_id text NOT NULL,
     order_id text,
@@ -429,6 +466,7 @@ CREATE TABLE public.mall_inventory_ledger (
 );
 
 CREATE TABLE public.mall_order (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     order_no text NOT NULL,
     checkout_no text NOT NULL,
@@ -462,6 +500,8 @@ CREATE TABLE public.mall_order (
 );
 
 CREATE TABLE public.mall_order_item (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     order_id text NOT NULL,
     product_id text NOT NULL,
@@ -481,6 +521,8 @@ CREATE TABLE public.mall_order_item (
 );
 
 CREATE TABLE public.mall_order_event (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     order_id text NOT NULL,
     event text NOT NULL,
@@ -492,6 +534,8 @@ CREATE TABLE public.mall_order_event (
 );
 
 CREATE TABLE public.mall_order_payment (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     order_id text NOT NULL,
     provider text NOT NULL,
@@ -506,6 +550,8 @@ CREATE TABLE public.mall_order_payment (
 );
 
 CREATE TABLE public.mall_shipment (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     order_id text NOT NULL,
     carrier text NOT NULL,
@@ -517,6 +563,8 @@ CREATE TABLE public.mall_shipment (
 );
 
 CREATE TABLE public.mall_refund (
+    tenant_id text DEFAULT NULLIF(current_setting('app.tenant_id', true), '') NOT NULL,
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     order_id text NOT NULL,
     order_item_id text,
@@ -534,6 +582,7 @@ CREATE TABLE public.mall_refund (
 );
 
 CREATE TABLE public.mall_merchant_ledger (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     merchant_id text NOT NULL,
     tenant_id text,
@@ -546,6 +595,7 @@ CREATE TABLE public.mall_merchant_ledger (
 );
 
 CREATE TABLE public.mall_settlement (
+    tenant_product_id text DEFAULT NULLIF(current_setting('app.tenant_product_id', true), '') NOT NULL,
     id text NOT NULL,
     merchant_id text NOT NULL,
     tenant_id text,
@@ -720,21 +770,21 @@ CREATE INDEX mall_bargain_help_record_idx ON public.mall_bargain_help USING btre
 CREATE INDEX mall_points_activity_status_idx ON public.mall_points_activity USING btree (status, created_at_unix_ms DESC);
 CREATE INDEX mall_flash_sale_window_idx ON public.mall_flash_sale USING btree (status, starts_at_unix_ms, ends_at_unix_ms);
 CREATE INDEX mall_flash_item_sku_idx ON public.mall_flash_item USING btree (sku_id);
-CREATE UNIQUE INDEX mall_full_reduction_tenant_name_uniq ON public.mall_full_reduction USING btree (COALESCE(tenant_id, ''::text), name);
+CREATE UNIQUE INDEX mall_full_reduction_tenant_name_uniq ON public.mall_full_reduction USING btree (COALESCE(tenant_id, ''::text), tenant_product_id, name);
 CREATE INDEX mall_full_reduction_window_idx ON public.mall_full_reduction USING btree (status, starts_at_unix_ms, ends_at_unix_ms);
-CREATE UNIQUE INDEX mall_member_level_tenant_name_uniq ON public.mall_member_level USING btree (COALESCE(tenant_id, ''::text), name);
-CREATE UNIQUE INDEX mall_member_ledger_ref_uniq ON public.mall_member_ledger USING btree (tenant_id, member_id, kind, order_id) WHERE order_id IS NOT NULL;
-CREATE UNIQUE INDEX mall_signin_member_day_uniq ON public.mall_signin_log USING btree (tenant_id, member_id, day);
+CREATE UNIQUE INDEX mall_member_level_tenant_name_uniq ON public.mall_member_level USING btree (COALESCE(tenant_id, ''::text), tenant_product_id, name);
+CREATE UNIQUE INDEX mall_member_ledger_ref_uniq ON public.mall_member_ledger USING btree (tenant_id, tenant_product_id, member_id, kind, order_id) WHERE order_id IS NOT NULL;
+CREATE UNIQUE INDEX mall_signin_member_day_uniq ON public.mall_signin_log USING btree (tenant_id, tenant_product_id, member_id, day);
 CREATE INDEX mall_member_account_tenant_idx ON public.mall_member_account USING btree (tenant_id, updated_at_unix_ms DESC);
-CREATE UNIQUE INDEX mall_brand_tenant_name_uniq ON public.mall_brand USING btree (COALESCE(tenant_id, ''::text), name);
-CREATE UNIQUE INDEX mall_freight_tenant_name_uniq ON public.mall_freight_template USING btree (COALESCE(tenant_id, ''::text), name);
+CREATE UNIQUE INDEX mall_brand_tenant_name_uniq ON public.mall_brand USING btree (COALESCE(tenant_id, ''::text), tenant_product_id, name);
+CREATE UNIQUE INDEX mall_freight_tenant_name_uniq ON public.mall_freight_template USING btree (COALESCE(tenant_id, ''::text), tenant_product_id, name);
 CREATE INDEX mall_brand_status_idx ON public.mall_brand USING btree (status, sort);
 CREATE INDEX mall_freight_status_idx ON public.mall_freight_template USING btree (status);
-CREATE UNIQUE INDEX mall_coupon_tenant_code_uniq ON public.mall_coupon USING btree (COALESCE(tenant_id, ''::text), code);
+CREATE UNIQUE INDEX mall_coupon_tenant_code_uniq ON public.mall_coupon USING btree (COALESCE(tenant_id, ''::text), tenant_product_id, code);
 CREATE INDEX mall_coupon_status_idx ON public.mall_coupon USING btree (status, ends_at_unix_ms);
 CREATE INDEX mall_coupon_claim_member_idx ON public.mall_coupon_claim USING btree (tenant_id, member_id, status);
 CREATE INDEX mall_coupon_claim_coupon_idx ON public.mall_coupon_claim USING btree (coupon_id);
-CREATE UNIQUE INDEX mall_cart_item_uniq ON public.mall_cart_item USING btree (tenant_id, buyer_id, sku_id);
+CREATE UNIQUE INDEX mall_cart_item_uniq ON public.mall_cart_item USING btree (tenant_id, tenant_product_id, buyer_id, sku_id);
 CREATE INDEX mall_cart_item_buyer_idx ON public.mall_cart_item USING btree (tenant_id, buyer_id, selected);
 CREATE INDEX mall_sku_product_idx ON public.mall_sku USING btree (product_id);
 CREATE INDEX mall_sku_merchant_idx ON public.mall_sku USING btree (merchant_id);
@@ -742,9 +792,9 @@ CREATE INDEX mall_order_merchant_idx ON public.mall_order USING btree (merchant_
 CREATE INDEX mall_order_buyer_idx ON public.mall_order USING btree (buyer_id);
 CREATE UNIQUE INDEX mall_settlement_window_uniq
     ON public.mall_settlement USING btree
-    (merchant_id, COALESCE(tenant_id, ''::text), period_start, period_end);
+    (merchant_id, COALESCE(tenant_id, ''::text), tenant_product_id, period_start, period_end);
 CREATE UNIQUE INDEX mall_order_checkout_uniq
-    ON public.mall_order USING btree (buyer_id, checkout_no, merchant_id, tenant_id);
+    ON public.mall_order USING btree (buyer_id, checkout_no, merchant_id, tenant_id, tenant_product_id);
 CREATE INDEX mall_order_checkout_idx ON public.mall_order USING btree (checkout_no);
 CREATE INDEX mall_order_status_idx ON public.mall_order USING btree (status);
 CREATE INDEX mall_order_tenant_idx ON public.mall_order USING btree (tenant_id);
@@ -753,3 +803,42 @@ CREATE INDEX mall_refund_order_idx ON public.mall_refund USING btree (order_id);
 CREATE INDEX mall_refund_status_idx ON public.mall_refund USING btree (status);
 CREATE INDEX mall_ledger_merchant_idx ON public.mall_merchant_ledger USING btree (merchant_id, tenant_id, settled, created_at_unix_ms);
 CREATE INDEX mall_settlement_merchant_idx ON public.mall_settlement USING btree (merchant_id, tenant_id, created_at_unix_ms DESC);
+
+-- TenantProduct instance scope indexes (2026-12-18)
+CREATE INDEX mall_merchant_tenant_product_idx ON public.mall_merchant USING btree (tenant_product_id);
+CREATE INDEX mall_group_activity_tenant_product_idx ON public.mall_group_activity USING btree (tenant_product_id);
+CREATE INDEX mall_group_record_tenant_product_idx ON public.mall_group_record USING btree (tenant_product_id);
+CREATE INDEX mall_group_member_tenant_product_idx ON public.mall_group_member USING btree (tenant_product_id);
+CREATE INDEX mall_bargain_activity_tenant_product_idx ON public.mall_bargain_activity USING btree (tenant_product_id);
+CREATE INDEX mall_bargain_record_tenant_product_idx ON public.mall_bargain_record USING btree (tenant_product_id);
+CREATE INDEX mall_bargain_help_tenant_product_idx ON public.mall_bargain_help USING btree (tenant_product_id);
+CREATE INDEX mall_points_activity_tenant_product_idx ON public.mall_points_activity USING btree (tenant_product_id);
+CREATE INDEX mall_points_redeem_tenant_product_idx ON public.mall_points_redeem USING btree (tenant_product_id);
+CREATE INDEX mall_flash_sale_tenant_product_idx ON public.mall_flash_sale USING btree (tenant_product_id);
+CREATE INDEX mall_flash_item_tenant_product_idx ON public.mall_flash_item USING btree (tenant_product_id);
+CREATE INDEX mall_full_reduction_tenant_product_idx ON public.mall_full_reduction USING btree (tenant_product_id);
+CREATE INDEX mall_member_level_tenant_product_idx ON public.mall_member_level USING btree (tenant_product_id);
+CREATE INDEX mall_member_account_tenant_product_idx ON public.mall_member_account USING btree (tenant_product_id);
+CREATE INDEX mall_member_ledger_tenant_product_idx ON public.mall_member_ledger USING btree (tenant_product_id);
+CREATE INDEX mall_signin_log_tenant_product_idx ON public.mall_signin_log USING btree (tenant_product_id);
+CREATE INDEX mall_brand_tenant_product_idx ON public.mall_brand USING btree (tenant_product_id);
+CREATE INDEX mall_freight_template_tenant_product_idx ON public.mall_freight_template USING btree (tenant_product_id);
+CREATE INDEX mall_category_tenant_product_idx ON public.mall_category USING btree (tenant_product_id);
+CREATE INDEX mall_product_tenant_product_idx ON public.mall_product USING btree (tenant_product_id);
+CREATE INDEX mall_sku_tenant_product_idx ON public.mall_sku USING btree (tenant_product_id);
+CREATE INDEX mall_coupon_tenant_product_idx ON public.mall_coupon USING btree (tenant_product_id);
+CREATE INDEX mall_coupon_claim_tenant_product_idx ON public.mall_coupon_claim USING btree (tenant_product_id);
+CREATE INDEX mall_cart_item_tenant_product_idx ON public.mall_cart_item USING btree (tenant_product_id);
+CREATE INDEX mall_shipment_event_tenant_product_idx ON public.mall_shipment_event USING btree (tenant_product_id);
+CREATE INDEX mall_return_request_tenant_product_idx ON public.mall_return_request USING btree (tenant_product_id);
+CREATE INDEX mall_review_tenant_product_idx ON public.mall_review USING btree (tenant_product_id);
+CREATE INDEX mall_invoice_request_tenant_product_idx ON public.mall_invoice_request USING btree (tenant_product_id);
+CREATE INDEX mall_inventory_ledger_tenant_product_idx ON public.mall_inventory_ledger USING btree (tenant_product_id);
+CREATE INDEX mall_order_tenant_product_idx ON public.mall_order USING btree (tenant_product_id);
+CREATE INDEX mall_order_item_tenant_product_idx ON public.mall_order_item USING btree (tenant_product_id);
+CREATE INDEX mall_order_event_tenant_product_idx ON public.mall_order_event USING btree (tenant_product_id);
+CREATE INDEX mall_order_payment_tenant_product_idx ON public.mall_order_payment USING btree (tenant_product_id);
+CREATE INDEX mall_shipment_tenant_product_idx ON public.mall_shipment USING btree (tenant_product_id);
+CREATE INDEX mall_refund_tenant_product_idx ON public.mall_refund USING btree (tenant_product_id);
+CREATE INDEX mall_merchant_ledger_tenant_product_idx ON public.mall_merchant_ledger USING btree (tenant_product_id);
+CREATE INDEX mall_settlement_tenant_product_idx ON public.mall_settlement USING btree (tenant_product_id);

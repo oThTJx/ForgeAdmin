@@ -60,16 +60,17 @@ impl RoleStore for PgCatalog {
             validate_role_domain(&role)?;
             sqlx::query(
                 "INSERT INTO forge_roles
-                    (id, scope, tenant_id, product_id, system, name, menu_ids,
-                     remark, status, sort, data_scope, dept_ids, created_at, updated_at)
+                    (id, scope, tenant_id, system, name, menu_ids,
+                     permission_codes, remark, status, sort, data_scope, dept_ids,
+                     created_at, updated_at)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
                  ON CONFLICT (id) DO UPDATE SET
                     scope = EXCLUDED.scope,
                     tenant_id = EXCLUDED.tenant_id,
-                    product_id = EXCLUDED.product_id,
                     system = EXCLUDED.system,
                     name = EXCLUDED.name,
                     menu_ids = EXCLUDED.menu_ids,
+                    permission_codes = EXCLUDED.permission_codes,
                     remark = EXCLUDED.remark,
                     status = EXCLUDED.status,
                     sort = EXCLUDED.sort,
@@ -80,10 +81,10 @@ impl RoleStore for PgCatalog {
             .bind(&role.id)
             .bind(role.scope.as_str())
             .bind(role.tenant_id.clone())
-            .bind(&role.product_id)
             .bind(role.system)
             .bind(&role.name)
             .bind(json!(role.menu_ids))
+            .bind(json!(role.permission_codes))
             .bind(&role.remark)
             .bind(role.status.as_str())
             .bind(role.sort)
@@ -135,68 +136,6 @@ impl RoleStore for PgCatalog {
             .await
             .map_err(map)?;
             Ok(rows)
-        })
-    }
-    fn grant_all_enabled_menus_to_empty_roles(&self) -> CatalogFuture<'_, u64> {
-        Box::pin(async move {
-            // Product-capped maintenance: load empty deployment rows, resolve each
-            // ceiling in Rust (same helper as Memory), write `menu_ids` only so
-            // timestamps stay untouched.
-            let role_rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT {ROLE_COLUMNS} FROM forge_roles
-                 WHERE scope = 'deployment' AND jsonb_array_length(menu_ids) = 0"
-            )))
-            .fetch_all(self.db.pool())
-            .await
-            .map_err(map)?;
-            if role_rows.is_empty() {
-                return Ok(0);
-            }
-            let roles: Vec<RoleRecord> = role_rows
-                .iter()
-                .map(role_from_row)
-                .collect::<CatalogResult<Vec<_>>>()?;
-            let menu_rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT {MENU_COLUMNS} FROM forge_menus"
-            )))
-            .fetch_all(self.db.pool())
-            .await
-            .map_err(map)?;
-            let menus: Vec<MenuRecord> = menu_rows
-                .iter()
-                .map(menu_from_row)
-                .collect::<CatalogResult<Vec<_>>>()?;
-            let products = self.list_products().await?;
-            let by_product: std::collections::BTreeMap<&str, &crate::product_catalog::Product> =
-                products
-                    .iter()
-                    .map(|product| (product.id.as_str(), product))
-                    .collect();
-            let mut touched = 0u64;
-            for role in &roles {
-                let product = role
-                    .product_id
-                    .as_deref()
-                    .and_then(|id| by_product.get(id).copied());
-                let Some(menu_ids) =
-                    crate::role_product::maintenance_menus_for_empty_deployment_role(
-                        role, product, &menus,
-                    )
-                else {
-                    continue;
-                };
-                let menu_ids = serde_json::to_value(&menu_ids).map_err(|error| error.to_string())?;
-                sqlx::query(
-                    "UPDATE forge_roles SET menu_ids = $1 WHERE id = $2 AND scope = 'deployment'",
-                )
-                .bind(menu_ids)
-                .bind(&role.id)
-                .execute(self.db.pool())
-                .await
-                .map_err(map)?;
-                touched += 1;
-            }
-            Ok(touched)
         })
     }
     fn permissions_for_roles(

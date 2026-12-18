@@ -13,7 +13,8 @@ impl AftersaleStore for MemoryCommerceStore {
         if request.reason.trim().is_empty() {
             return Err(CommerceError::Invalid("refund reason required".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let order = state
             .orders
             .get(&request.order_id)
@@ -80,7 +81,8 @@ impl AftersaleStore for MemoryCommerceStore {
         Ok(refund)
     }
     async fn decide_refund(&self, decision: RefundDecision) -> CommerceResult<Refund> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let mut refund = state
             .refunds
             .get(&decision.refund_id)
@@ -347,7 +349,8 @@ impl AftersaleStore for MemoryCommerceStore {
         Ok(refund)
     }
     async fn list_refunds(&self, status: Option<&str>) -> CommerceResult<Vec<Refund>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut out: Vec<Refund> = state
             .refunds
             .values()
@@ -368,7 +371,8 @@ impl AftersaleStore for MemoryCommerceStore {
         if quantity <= 0 || reason.trim().is_empty() {
             return Err(CommerceError::Invalid("invalid return request".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let (order_id, product_qty) = state
             .orders
             .values()
@@ -425,7 +429,8 @@ impl AftersaleStore for MemoryCommerceStore {
         member_id: Option<&str>,
         status: Option<&str>,
     ) -> CommerceResult<Vec<ReturnRequest>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<ReturnRequest> = state
             .returns
             .values()
@@ -455,7 +460,8 @@ impl AftersaleStore for MemoryCommerceStore {
         if !matches!(status, "approved" | "rejected" | "received" | "inspected") {
             return Err(CommerceError::Invalid("invalid return status".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let ret = state
             .returns
             .get_mut(return_id)

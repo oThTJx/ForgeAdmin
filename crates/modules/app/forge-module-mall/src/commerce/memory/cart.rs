@@ -9,7 +9,8 @@ impl CartStore for MemoryCommerceStore {
         tenant_id: &str,
         buyer_id: &str,
     ) -> CommerceResult<Vec<CartItemView>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<CartItemView> = state
             .cart
             .values()
@@ -29,7 +30,8 @@ impl CartStore for MemoryCommerceStore {
         if quantity <= 0 || quantity > 9999 {
             return Err(CommerceError::Invalid("invalid cart quantity".into()));
         }
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let Some((product, sku)) = state.products.values().find_map(|view| {
             view.skus
                 .iter()
@@ -91,7 +93,8 @@ impl CartStore for MemoryCommerceStore {
         sku_id: &str,
         selected: bool,
     ) -> CommerceResult<()> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let row = state
             .cart
             .get_mut(&(
@@ -110,7 +113,8 @@ impl CartStore for MemoryCommerceStore {
         buyer_id: &str,
         sku_id: &str,
     ) -> CommerceResult<()> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         state.cart.remove(&(
             tenant_id.to_string(),
             buyer_id.to_string(),
@@ -119,7 +123,8 @@ impl CartStore for MemoryCommerceStore {
         Ok(())
     }
     async fn clear_selected_cart(&self, tenant_id: &str, buyer_id: &str) -> CommerceResult<()> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         state.cart.retain(|_, row| {
             !(row.tenant_id == tenant_id && row.buyer_id == buyer_id && row.selected)
         });

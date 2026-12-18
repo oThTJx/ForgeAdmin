@@ -8,8 +8,9 @@ impl ReferralNetwork for MemoryMemberDistribution {
         member_id: &str,
         depth: i32,
     ) -> Result<Vec<Distributor>, ApiError> {
+        let scoped = self.scoped();
         let depth = depth.clamp(1, 3);
-        let members = self.members.lock().expect("members");
+        let members = scoped.members.lock().expect("members");
         let mut current = vec![member_id.to_string()];
         let mut out = Vec::new();
         for _ in 0..depth {
@@ -34,8 +35,9 @@ impl ReferralNetwork for MemoryMemberDistribution {
         &self,
         filter: DistributorFilter,
     ) -> Result<Vec<DistributorAdminView>, ApiError> {
-        let members = self.members.lock().expect("members");
-        let mut accounts = self.accounts.lock().expect("accounts");
+        let scoped = self.scoped();
+        let members = scoped.members.lock().expect("members");
+        let mut accounts = scoped.accounts.lock().expect("accounts");
         let needle = filter.query.as_ref().map(|q| q.to_lowercase());
         let member_ids: std::collections::HashSet<&str> =
             filter.member_ids.iter().map(String::as_str).collect();

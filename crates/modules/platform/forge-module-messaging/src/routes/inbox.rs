@@ -126,12 +126,15 @@ pub(super) async fn assign_inbox(
     if input.ids.is_empty() {
         return Err(WebError::BadRequest("ids required".into()));
     }
+    let from = operator_recipient(&user)?;
+    let to = Recipient {
+        kind: forge_module_messaging_api::RecipientKind::Operator,
+        id: input.user_id.trim().into(),
+        data_scope: from.data_scope,
+        tenant_id: from.tenant_id.clone(),
+    };
     let updated = store
-        .assign(
-            &operator_recipient(&user)?,
-            &input.ids,
-            &Recipient::operator_in(recipient_tenant(&user)?, input.user_id.trim()),
-        )
+        .assign(&from, &input.ids, &to)
         .await
         .map_err(WebError::Internal)?;
     Ok(Json(json!({ "updated": updated })))

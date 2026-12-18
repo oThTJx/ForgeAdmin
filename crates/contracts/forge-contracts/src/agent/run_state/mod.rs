@@ -236,6 +236,7 @@ impl AgentRunState {
         let mut out = serde_json::Map::new();
         for key in [
             "tenant_id",
+            "tenant_product_id",
             "actor_id",
             "deadline_unix_ms",
             "request_id",

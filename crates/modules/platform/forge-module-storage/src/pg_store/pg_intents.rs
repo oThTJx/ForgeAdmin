@@ -5,8 +5,8 @@ impl UploadIntents for PgFileStore {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO forge_file_upload_intents
-                    (id, object_key, filename, content_type, expected_size, expected_sha256, uploaded_by, tenant_id, delivery, file_id, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",
+                    (id, object_key, filename, content_type, expected_size, expected_sha256, uploaded_by, data_scope, tenant_id, delivery, file_id, storage_provider, storage_fingerprint, expires_at_unix, completed_at_unix, cleanup_attempted_at_unix, cleanup_error, policy_snapshot, phase, upload_lease_until_unix, uploaded_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)",
             )
             .bind(&intent.id)
             .bind(&intent.object_key)
@@ -15,6 +15,7 @@ impl UploadIntents for PgFileStore {
             .bind(intent.expected_size as i64)
             .bind(&intent.expected_sha256)
             .bind(&intent.uploaded_by)
+            .bind(intent.data_scope.as_str())
             .bind(&intent.tenant_id)
             .bind(delivery_to_db(intent.delivery))
             .bind(&intent.file_id)
@@ -166,8 +167,8 @@ impl UploadIntents for PgFileStore {
             let format = format_to_db(record.format);
             sqlx::query(
                 "INSERT INTO forge_files
-                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels, tenant_id, deleted_at_unix)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)",
+                    (id, name, stored_name, size, content_type, sha256, uploaded_by, storage_provider, storage_fingerprint, created_at_unix, format, policy_key, policy_revision, image_width, image_height, image_pixels, data_scope, tenant_id, deleted_at_unix)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)",
             )
             .bind(&record.id)
             .bind(&record.name)
@@ -185,6 +186,7 @@ impl UploadIntents for PgFileStore {
             .bind(record.image_width.map(|value| value as i32))
             .bind(record.image_height.map(|value| value as i32))
             .bind(record.image_pixels.map(|value| value as i64))
+            .bind(record.data_scope.as_str())
             .bind(&record.tenant_id)
             .bind(record.deleted_at_unix.map(|value| value as i64))
             .execute(&mut *tx)

@@ -1,7 +1,6 @@
 use super::*;
 
-use crate::app_catalog::{filter_menus_by_apps, resolve_menu_app_key, resolve_menu_owner_id};
-use crate::product_catalog::ProductMenuMode;
+use crate::app_catalog::{resolve_menu_app_key, resolve_menu_owner_id};
 use forge_kernel::core::permissions_grant;
 use std::collections::HashMap;
 
@@ -56,11 +55,10 @@ impl MenuTreePurpose {
 /// Menu forest of the session: navigation by default, the role editor's grant
 /// targets with `purpose=role`.
 ///
-/// Menu **definitions** stay global; visibility is
-/// `definitions ∩ product applications ∩ bound membership's role menu_ids`
-/// (ADR-030 §4, ADR-031 §4.2). The product is the whole navigation scope: its
-/// own menu ceiling and the actor's roles decide. A session without a product
-/// fails closed (`product_selection_required`).
+/// Triple-shell ceilings (design §4.3):
+/// - control → `expand(base) ∪ expand(control)`
+/// - tenant_base → `expand(base)`
+/// - product → `expand(base) ∪ expand(caps(P))` (+ Hosted feature gate)
 ///
 /// `purpose=role` serves the role editor from the same ceiling and returns the
 /// grant targets instead of the actor's own navigation (see
@@ -85,50 +83,75 @@ pub(crate) async fn menus_tree(
         .await
         .map_err(WebError::Internal)?;
     let product_catalog = products.snapshot();
-    let Some(product) = user
-        .product_id
-        .as_deref()
-        .and_then(|id| product_catalog.get(id))
-    else {
-        // A session without a product has no navigation scope; the client must
-        // enter through the product picker.
-        return Err(WebError::Forbidden(
-            crate::routes::PRODUCT_SELECTION_REQUIRED.into(),
-        ));
+    let (shell_scope, product) = match (&user.tenant, user.product_id.as_deref()) {
+        (forge_auth::TenantBinding::Global, _) => {
+            (crate::tenant_rbac::ShellScope::Control, None)
+        }
+        (forge_auth::TenantBinding::Tenant { .. }, None) => {
+            (crate::tenant_rbac::ShellScope::TenantBase, None)
+        }
+        (forge_auth::TenantBinding::Tenant { .. }, Some(product_id)) => {
+            let Some(product) = product_catalog.get(product_id) else {
+                return Err(WebError::Forbidden(
+                    crate::routes::PRODUCT_SCOPE_DENIED.into(),
+                ));
+            };
+            (crate::tenant_rbac::ShellScope::Product, Some(product.clone()))
+        }
     };
     let listed = catalog.list_menus().await.map_err(WebError::Internal)?;
     let by_id: HashMap<String, crate::catalog::MenuRecord> = listed
         .iter()
         .map(|menu| (menu.id.clone(), menu.clone()))
         .collect();
-    // The product definition is the whole navigation scope: every application it
-    // ships, shaped by its explicit ceiling and the tenant's Hosted features. What
-    // an actor sees inside the scope stays a role (`menu_ids` / permission)
-    // decision, applied by `authorized_menu_tree` below.
-    let app_keys: BTreeSet<String> = product.apps.iter().cloned().collect();
-    let mut primary = filter_menus_by_apps(listed.clone(), &app_keys, app_catalog.as_ref());
-    if product.menu_mode == ProductMenuMode::Explicit {
-        // Leaves are configured in the product; the ceiling also carries their
-        // button subtree (grant targets, never rendered) and ancestor
-        // directories or the tree builder drops the leaves.
-        let allowed = product.expanded_menu_ids(&by_id);
-        primary.retain(|menu| allowed.contains(&menu.id));
+    let capability_ids = product
+        .as_ref()
+        .map(|p| p.capability_menu_ids.as_slice())
+        .unwrap_or(&[]);
+    let allowed = crate::tenant_rbac::ceiling(shell_scope, &listed, capability_ids);
+    let primary: Vec<crate::catalog::MenuRecord> = listed
+        .iter()
+        .filter(|menu| allowed.contains(&menu.id))
+        .cloned()
+        .collect();
+    // Feature / Hosted entitlement resolves across platform + product apps.
+    // Pack projection uses product apps only in the product shell so a later
+    // platform projection cannot overwrite pack reparenting (shell.embed.*).
+    let mut resolve_keys: BTreeSet<String> = BTreeSet::new();
+    resolve_keys.insert(crate::PLATFORM_APP_KEY.to_string());
+    if let Some(product) = product.as_ref() {
+        resolve_keys.extend(product.apps.iter().cloned());
     }
+    let project_keys: BTreeSet<String> = match shell_scope {
+        crate::tenant_rbac::ShellScope::Product => product
+            .as_ref()
+            .map(|p| p.apps.iter().cloned().collect())
+            .unwrap_or_default(),
+        crate::tenant_rbac::ShellScope::Control
+        | crate::tenant_rbac::ShellScope::TenantBase => {
+            BTreeSet::from([crate::PLATFORM_APP_KEY.to_string()])
+        }
+    };
     let mut features_union: BTreeSet<String> = BTreeSet::new();
     let mut views = Vec::new();
-    for app_key in &app_keys {
+    for app_key in &resolve_keys {
         let resolved = shell_resolver
             .resolve(tenant, app_key)
             .await
             .map_err(WebError::Internal)?;
         features_union.extend(resolved.features.iter().cloned());
-        views.push(resolved.view);
+        if project_keys.contains(app_key) {
+            views.push(resolved.view);
+        }
+    }
+    if let Some(product) = product.as_ref() {
+        features_union.extend(product.features.iter().cloned());
     }
     let primary: Vec<crate::catalog::MenuRecord> = primary
         .into_iter()
         .filter(|menu| {
             // Ownership follows the ancestor chain, exactly like the product
-            // ceiling ([`crate::role_product::product_menus`]): an owner-less
+            // ceiling: an owner-less
             // button authored under a hosted page inherits that page's module, so
             // it is dropped with it. Reading the raw column would leak a hosted
             // module's nodes into a shell that does not install it.
@@ -138,16 +161,27 @@ pub(crate) async fn menus_tree(
                 menu.parent_id.as_deref(),
                 &by_id,
             ) {
-                Some(owner) => {
-                    !shell_resolver.is_hosted_owner(&owner) || features_union.contains(&owner)
-                }
-                None => true,
+                Some(owner) if shell_resolver.is_hosted_owner(&owner) => match shell_scope {
+                    // Hosted control pages: compiled + platform host → visible
+                    // without a product feature selection.
+                    crate::tenant_rbac::ShellScope::Control => {
+                        (menu.surface == crate::MenuSurface::Control
+                            && shell_resolver.hosted_platform_hosts(&owner))
+                            || features_union.contains(&owner)
+                    }
+                    crate::tenant_rbac::ShellScope::Product => {
+                        features_union.contains(&owner)
+                    }
+                    crate::tenant_rbac::ShellScope::TenantBase => false,
+                },
+                _ => true,
             }
         })
         .collect();
-    // The role editor grants **stored** menu rows: the shell projection below
-    // adds display-only synthetic embed nodes that no role can reference, so the
-    // role ceiling is captured before projection.
+    // The role editor grants **stored** menu rows from the shell ceiling
+    // (control = base∪control, no capability; tenant_base/product as above).
+    // Shell projection below adds display-only synthetic embed nodes that no
+    // role can reference, so capture the ceiling before projection.
     let role_ceiling = primary.clone();
     let mut merged: BTreeMap<String, crate::catalog::MenuRecord> = BTreeMap::new();
     for view in &views {
@@ -161,7 +195,7 @@ pub(crate) async fn menus_tree(
     let data = match purpose {
         MenuTreePurpose::Nav => {
             let (granted, wildcard) = actor_rbac_scope(&user, catalog.as_ref(), &scope).await?;
-            let mut tree = authorized_menu_tree(&user.user.permissions, &granted, wildcard, all);
+            let mut tree = authorized_menu_tree(user.permission_codes(), &granted, wildcard, all);
             annotate_app_keys(&mut tree, &by_id, app_catalog.as_ref());
             crate::menu_projection::drop_empty_synthetic_dirs(&mut tree);
             tree
@@ -171,6 +205,11 @@ pub(crate) async fn menus_tree(
     Ok(Json(json!({
         "data": data,
         "product_id": user.product_id,
+        "scope": match shell_scope {
+            crate::tenant_rbac::ShellScope::Control => "control",
+            crate::tenant_rbac::ShellScope::TenantBase => "tenant_base",
+            crate::tenant_rbac::ShellScope::Product => "product",
+        },
     })))
 }
 
@@ -242,11 +281,15 @@ fn grantable_menu_tree(
     let flat: Vec<crate::catalog::MenuRecord> = menus
         .into_iter()
         .filter(|menu| {
-            platform_domain || !crate::platform_only_menus::is_platform_only_menu(&menu.id)
+            if platform_domain {
+                menu.surface != crate::MenuSurface::Capability
+            } else {
+                menu.surface != crate::MenuSurface::Control
+            }
         })
         .filter(|menu| {
             menu.permission.as_deref().is_none_or(|code| {
-                permissions_grant(user.user.permissions.iter().map(String::as_str), code)
+                permissions_grant(user.permission_codes().iter().map(String::as_str), code)
             })
         })
         .collect();
@@ -296,9 +339,13 @@ pub(crate) async fn save_menu(
     // Menus are shared configuration: visible to every tenant, so in required
     // mode only a platform administrator may change them.
     require_platform_admin(&user, &scope)?;
+    let surface = write
+        .require_surface()
+        .map_err(|code| WebError::BadRequest(code.into()))?;
     let all = catalog.list_menus().await.map_err(WebError::Internal)?;
     let id = Uuid::new_v4().to_string();
-    let menu = write.into_record(id, None, true);
+    let mut menu = write.into_record(id, None, true);
+    menu.surface = surface;
     validate_menu(&menu, &all).map_err(|e| WebError::BadRequest(e.code().into()))?;
     validate_menu_app_domain(&menu, &all, app_catalog.as_ref())
         .map_err(|e| WebError::BadRequest(e.code().into()))?;
@@ -328,6 +375,8 @@ pub(crate) async fn save_menu_put(
     State(app_catalog): State<crate::app_catalog::SharedAppCatalog>,
     State(users): State<SharedUsers>,
     State(inv): State<SharedInvalidation>,
+    State(products): State<crate::SharedProductRegistry>,
+    State(shell_resolver): State<crate::SharedShellResolver>,
     State(published): State<SharedPermissionCodes>,
     State(scope): State<SharedTenantScope>,
     State(audit): State<SharedAudit>,
@@ -335,12 +384,16 @@ pub(crate) async fn save_menu_put(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.menu.update")?;
     require_platform_admin(&user, &scope)?;
+    let surface = write
+        .require_surface()
+        .map_err(|code| WebError::BadRequest(code.into()))?;
     let all = catalog.list_menus().await.map_err(WebError::Internal)?;
     let before = all.iter().find(|m| m.id == id).cloned();
     let Some(existing) = before.clone() else {
         return Err(WebError::NotFound);
     };
-    let menu = write.into_record(id.clone(), existing.owner_id.clone(), true);
+    let mut menu = write.into_record(id.clone(), existing.owner_id.clone(), true);
+    menu.surface = surface;
     validate_menu(&menu, &all).map_err(|e| WebError::BadRequest(e.code().into()))?;
     validate_menu_app_domain(&menu, &all, app_catalog.as_ref())
         .map_err(|e| WebError::BadRequest(e.code().into()))?;
@@ -349,11 +402,32 @@ pub(crate) async fn save_menu_put(
     // edit changes the derived set of every role carrying this node.
     let authorization_changed =
         existing.permission != menu.permission || existing.menu_type != menu.menu_type;
+    let surface_to_control = existing.surface != crate::MenuSurface::Control
+        && menu.surface == crate::MenuSurface::Control;
+    // After the write, the catalog view of this id is the new surface; build the
+    // strip set from the post-write menu list so descendants stay attached.
+    let mut after = all.clone();
+    if let Some(slot) = after.iter_mut().find(|row| row.id == id) {
+        *slot = menu.clone();
+    } else {
+        after.push(menu.clone());
+    }
     catalog
         .save_menu(menu.clone())
         .await
         .map_err(WebError::Internal)?;
-    if authorization_changed {
+    if surface_to_control {
+        cascade_surface_to_control(
+            &*catalog,
+            &*users,
+            &*inv,
+            &products,
+            shell_resolver.as_ref(),
+            &after,
+            &menu.id,
+        )
+        .await?;
+    } else if authorization_changed {
         // The node's id did not move, so no product ceiling changed and no role
         // row needs re-deriving: only the codes derived from this node moved.
         // `resync_menu_holders` re-materializes every role carrying the node —
@@ -368,12 +442,67 @@ pub(crate) async fn save_menu_put(
         Some(&user.user.id),
         "system.menus",
         Some(&menu.id),
-        "update",
+        if surface_to_control {
+            "surface_to_control"
+        } else {
+            "update"
+        },
         serde_json::to_value(&existing).ok(),
         serde_json::to_value(&menu).ok(),
     )
     .await?;
     Ok(Json(json!({ "data": menu })))
+}
+
+/// When a menu's surface becomes `control`, drop its structural subtree from
+/// every product ceiling and every role grant, then rematerialize holders.
+async fn cascade_surface_to_control(
+    catalog: &dyn crate::catalog::CatalogStore,
+    users: &dyn forge_auth::UserDirectory,
+    inv: &dyn forge_kernel::core::SessionInvalidation,
+    products: &crate::product_catalog::ProductRegistry,
+    shell_resolver: &crate::ShellResolver,
+    menus: &[crate::catalog::MenuRecord],
+    root_id: &str,
+) -> Result<(), WebError> {
+    let drop = crate::tenant_rbac::structural_subtree(root_id, menus);
+    if drop.is_empty() {
+        return Ok(());
+    }
+    products
+        .ensure_fresh(std::time::Duration::from_secs(5))
+        .await
+        .map_err(WebError::Internal)?;
+    let snapshot = products.snapshot();
+    for product in snapshot.entries() {
+        let next = crate::tenant_rbac::strip_menu_ids(&product.capability_menu_ids, &drop);
+        if next.len() == product.capability_menu_ids.len() {
+            continue;
+        }
+        let mut updated = product.clone();
+        updated.capability_menu_ids = next;
+        products
+            .upsert(updated)
+            .await
+            .map_err(WebError::BadRequest)?;
+    }
+    let snapshot = products.snapshot();
+    let tenants = crate::authz_sync::strip_all_tenant_grants_to_ceiling(
+        catalog,
+        users,
+        inv,
+        snapshot.as_ref(),
+        menus,
+    )
+    .await
+    .map_err(WebError::Internal)?;
+    for tenant_id in tenants {
+        crate::authz_sync::revoke_tenant_member_sessions(catalog, inv, tenant_id.as_str())
+            .await
+            .map_err(WebError::Internal)?;
+    }
+    shell_resolver.clear();
+    Ok(())
 }
 
 #[cfg_attr(not(feature = "platform-console"), allow(dead_code))]
@@ -384,6 +513,7 @@ pub(crate) async fn delete_menu(
     State(users): State<SharedUsers>,
     State(inv): State<SharedInvalidation>,
     State(products): State<crate::SharedProductRegistry>,
+    State(shell_resolver): State<crate::SharedShellResolver>,
     State(scope): State<SharedTenantScope>,
     State(audit): State<SharedAudit>,
 ) -> Result<Json<Value>, WebError> {
@@ -394,60 +524,46 @@ pub(crate) async fn delete_menu(
         return Err(WebError::NotFound);
     };
     validate_menu_delete(&before, &all).map_err(|e| WebError::BadRequest(e.code().into()))?;
-    // Capture carriers first: the delete strips the node from their `menu_ids`.
-    // Menu definitions are global and roles live in both identity domains, so a
-    // carrier is refreshed in its **own** domain after the write — a deployment
-    // role through its platform memberships, a tenant role through its tenant's.
-    let carriers: Vec<RoleRecord> = catalog
-        .list_all_roles()
-        .await
-        .map_err(WebError::Internal)?
-        .into_iter()
-        .filter(|role| role.menu_ids.iter().any(|menu_id| menu_id == &id))
-        .collect();
+    let drop = crate::tenant_rbac::structural_subtree(&id, &all);
     catalog
         .delete_menu(id.clone())
         .await
         .map_err(WebError::Internal)?;
-    for role in &carriers {
-        match role.tenant_id.as_deref() {
-            Some(tenant_id) => {
-                resync_role_holders(&*catalog, &*users, &*inv, tenant_id, &role.id)
-                    .await
-                    .map_err(WebError::Internal)?;
-            }
-            None => {
-                crate::authz_sync::resync_platform_role_holders(
-                    &*catalog, &*users, &*inv, &role.id,
-                )
-                .await
-                .map_err(WebError::Internal)?;
-            }
-        }
-    }
-    // A product's system role carries the node in its derived ceiling, so every
-    // product is re-derived: the deleted node is gone from the menu set, the
-    // ceiling therefore no longer contains it, and the row (system roles and
-    // clamped business roles alike) plus its holders are re-materialized. Menus
-    // are rare configuration, so the unconditional, idempotent sweep is cheaper
-    // than tracking which products could have carried the node.
     products
         .ensure_fresh(std::time::Duration::from_secs(5))
         .await
         .map_err(WebError::Internal)?;
     let snapshot = products.snapshot();
     for product in snapshot.entries() {
-        crate::role_product::sync_product_system_roles(
-            &*catalog,
-            &*users,
-            &*inv,
-            products.apps(),
-            products.hosted(),
-            product,
+        if !product.capability_menu_ids.iter().any(|menu_id| drop.contains(menu_id)) {
+            continue;
+        }
+        let mut updated = product.clone();
+        updated.capability_menu_ids =
+            crate::tenant_rbac::strip_menu_ids(&product.capability_menu_ids, &drop);
+        products.upsert(updated).await.map_err(WebError::BadRequest)?;
+    }
+    let after_menus = catalog.list_menus().await.map_err(WebError::Internal)?;
+    let snapshot = products.snapshot();
+    let tenants = crate::authz_sync::strip_all_tenant_grants_to_ceiling(
+        catalog.as_ref(),
+        users.as_ref(),
+        inv.as_ref(),
+        snapshot.as_ref(),
+        &after_menus,
+    )
+    .await
+    .map_err(WebError::Internal)?;
+    for tenant_id in tenants {
+        crate::authz_sync::revoke_tenant_member_sessions(
+            catalog.as_ref(),
+            inv.as_ref(),
+            tenant_id.as_str(),
         )
         .await
         .map_err(WebError::Internal)?;
     }
+    shell_resolver.clear();
     append_audit(
         &*audit,
         Some(&user.user.id),
@@ -486,754 +602,4 @@ pub(crate) async fn reorder_menus(
     )
     .await?;
     Ok(Json(json!({ "ok": true })))
-}
-
-/// The product branch of `menus_tree`: the product's applications are the whole
-/// scope, and the actor's roles decide what remains. No application grant is
-/// planted in these fixtures — visibility must not depend on one.
-#[cfg(test)]
-mod product_scope_tests {    use super::*;
-    use crate::app_catalog::{AppCatalog, SharedAppCatalog};
-    use crate::catalog::{active_membership, MemoryCatalog, MenuRecord, RoleRecord};
-    use crate::product_catalog::{Product, ProductCatalog, ProductRegistry, SharedProductRegistry};
-    use crate::tenant::TenantScope;
-    use forge_admin_runtime::{ApplicationSurface, ShellIncludes};
-    use forge_auth::{CurrentUser, UserAccount, UserStatus};
-    use forge_kernel::core::{AttrMap, Identity, SINGLE_TENANT_ID};
-    use forge_kernel::module::{ModuleDescriptor, ModuleKind};
-    use std::sync::Arc;
-
-    const PRODUCT: &str = "commerce.suite";
-
-    fn apps() -> AppCatalog {
-        let descriptors = vec![
-            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
-            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
-        ];
-        let surface = |owner: &str, home: &str, sort: i32| {
-            (
-                owner.to_string(),
-                ApplicationSurface {
-                    title: owner.into(),
-                    title_i18n: Default::default(),
-                    icon: None,
-                    sort,
-                    home_path: home.into(),
-                    includes: ShellIncludes::default(),
-                },
-            )
-        };
-        AppCatalog::build(
-            &descriptors,
-            &[
-                surface("forge.module.system", "/dashboard", 900),
-                surface("forge.module.mall", "/biz/mall", 10),
-            ],
-        )
-        .expect("apps")
-    }
-
-    fn products(apps: &AppCatalog) -> SharedProductRegistry {
-        Arc::new(ProductRegistry::from_catalog(
-            ProductCatalog::build(
-                vec![Product {
-                    id: PRODUCT.into(),
-                    title: "商城".into(),
-                    apps: vec!["forge.app.mall".into()],
-                    ..Default::default()
-                }],
-                apps,
-            )
-            .expect("products"),
-        ))
-    }
-
-    /// Product that also ships the platform application — the shape of a business
-    /// product whose scope carries operator surfaces. Its **ceiling** holds
-    /// menus a tenant role may never be granted.
-    fn operator_products(apps: &AppCatalog) -> SharedProductRegistry {
-        Arc::new(ProductRegistry::from_catalog(
-            ProductCatalog::build(
-                vec![Product {
-                    id: PRODUCT.into(),
-                    title: "商城".into(),
-                    apps: vec!["forge.app.platform".into(), "forge.app.mall".into()],
-                    ..Default::default()
-                }],
-                apps,
-            )
-            .expect("products"),
-        ))
-    }
-
-    /// Product session of tenant `default` holding one tenant role with
-    /// `role_menu_ids`. The store holds **no** application grant for the user.
-    async fn catalog(role_menu_ids: &[&str]) -> SharedCatalog {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
-        for (id, menu_type, parent, sort) in [
-            ("biz.mall", "dir", None, 10),
-            ("mall.orders", "menu", Some("biz.mall"), 1),
-            ("crm.customers", "menu", None, 20),
-        ] {
-            catalog
-                .save_menu(MenuRecord {
-                    id: id.into(),
-                    parent_id: parent.map(str::to_string),
-                    title: id.into(),
-                    menu_type: menu_type.into(),
-                    sort,
-                    owner_id: Some(if id.starts_with("crm") {
-                        "forge.module.crm".into()
-                    } else {
-                        "forge.module.mall".to_string()
-                    }),
-                    ..Default::default()
-                })
-                .await
-                .unwrap();
-        }
-        catalog
-            .save_role(RoleRecord {
-                id: "t1-ops".into(),
-                tenant_id: Some(SINGLE_TENANT_ID.into()),
-                name: "运营".into(),
-                menu_ids: role_menu_ids.iter().map(|id| (*id).to_string()).collect(),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        catalog
-            .save_membership(active_membership(
-                "u1",
-                SINGLE_TENANT_ID,
-                vec!["t1-ops".into()],
-                None,
-            ))
-            .await
-            .unwrap();
-        catalog
-    }
-
-    fn actor() -> CurrentUser {
-        let mut attrs = AttrMap::new();
-        attrs.insert("tenant", SINGLE_TENANT_ID);
-        CurrentUser {
-            session_id: "s1".into(),
-            user: UserAccount {
-                id: "u1".into(),
-                username: "u1".into(),
-                password: "x".into(),
-                status: UserStatus::Active,
-                permissions: Vec::new(),
-                perm_version: 1,
-                deleted: false,
-                attrs: attrs.clone(),
-                allowed_entries: vec![],
-                locale: "zh-CN".into(),
-                is_super_admin: false,
-            },
-            identity: Identity {
-                user_id: Some("u1".into()),
-                entry: None,
-                attrs,
-                perm_version: 1,
-            },
-            tenant: forge_auth::TenantBinding::single_default(),
-            product_id: Some(PRODUCT.into()),
-        }
-    }
-
-    /// Tenant administrator: every code of the product (plus one of an
-    /// application it does not ship), the platform-only ones excepted — the save
-    /// path refuses those for a tenant role.
-    fn tenant_admin() -> CurrentUser {
-        let mut user = actor();
-        user.user.permissions = [
-            "system.user.access",
-            "system.user.create",
-            "mall.access",
-            "mall.order.refund",
-            "crm.access",
-        ]
-        .iter()
-        .map(|code| (*code).to_string())
-        .collect();
-        user
-    }
-
-    /// Tenant operator holding one page code and no button code.
-    fn tenant_operator() -> CurrentUser {
-        let mut user = actor();
-        user.user.permissions = vec!["system.user.access".into()];
-        user
-    }
-
-    /// Unscoped platform operator: globally bound, `*` held.
-    fn platform_operator() -> CurrentUser {
-        let mut user = actor();
-        user.tenant = forge_auth::TenantBinding::Global;
-        user.user.is_super_admin = true;
-        user.user.permissions = vec!["*".into()];
-        user
-    }
-
-    /// One call of the route: session, product, and raw query parameters.
-    async fn tree_call(
-        catalog: SharedCatalog,
-        products: SharedProductRegistry,
-        user: CurrentUser,
-        params: &[(&str, &str)],
-    ) -> Result<Value, WebError> {
-        let apps = apps();
-        let shell = Arc::new(crate::ShellResolver::new(
-            Arc::new(crate::AppShellIndex::default()),
-            products.clone(),
-            catalog.clone(),
-            TenantScope::Single,
-            std::time::Duration::from_secs(60),
-        ));
-        let params: BTreeMap<String, String> = params
-            .iter()
-            .map(|(key, value)| ((*key).to_string(), (*value).to_string()))
-            .collect();
-        let out = menus_tree(
-            user,
-            State(catalog),
-            State(Arc::new(TenantScope::Single) as SharedTenantScope),
-            State(Arc::new(apps) as SharedAppCatalog),
-            State(shell),
-            State(products),
-            Query(params),
-        )
-        .await?;
-        Ok(out.0)
-    }
-
-    /// Navigation reply of the mall-only product (no `purpose`).
-    async fn tree(catalog: SharedCatalog) -> Value {
-        let apps = apps();
-        tree_call(catalog, products(&apps), actor(), &[])
-            .await
-            .unwrap()
-    }
-
-    /// The product is the only session scope: no product means no navigation.
-    #[tokio::test]
-    async fn menus_require_a_product_binding() {
-        let apps = apps();
-        let products = products(&apps);
-        let shell = Arc::new(crate::ShellResolver::new(
-            Arc::new(crate::AppShellIndex::default()),
-            products.clone(),
-            catalog(&["biz.mall"]).await,
-            TenantScope::Single,
-            std::time::Duration::from_secs(60),
-        ));
-        let mut unbound = actor();
-        unbound.product_id = None;
-        let err = menus_tree(
-            unbound,
-            State(catalog(&["biz.mall"]).await),
-            State(Arc::new(TenantScope::Single) as SharedTenantScope),
-            State(Arc::new(apps) as SharedAppCatalog),
-            State(shell),
-            State(products),
-            Query(BTreeMap::new()),
-        )
-        .await
-        .unwrap_err();
-        assert!(
-            matches!(err, WebError::Forbidden(ref code) if code == crate::routes::PRODUCT_SELECTION_REQUIRED),
-            "{err:?}"
-        );
-    }
-
-    fn ids(nodes: &[Value]) -> Vec<String> {
-        nodes
-            .iter()
-            .map(|node| node["id"].as_str().unwrap().to_string())
-            .collect()
-    }
-
-    /// Role-granted mall menus are visible although the account holds no
-    /// application grant; menus of applications outside the product never are.
-    #[tokio::test]
-    async fn product_applications_scope_the_tree_without_any_application_grant() {
-        let out = tree(catalog(&["biz.mall", "mall.orders"]).await).await;
-        let roots = out["data"].as_array().unwrap();
-        assert_eq!(ids(roots), vec!["biz.mall".to_string()], "{out}");
-        assert_eq!(
-            ids(roots[0]["children"].as_array().unwrap()),
-            vec!["mall.orders".to_string()],
-            "{out}"
-        );
-    }
-
-    /// RBAC still narrows the product scope: a role that does not list the node
-    /// hides it, and a grant of a node the product does not ship is invisible.
-    #[tokio::test]
-    async fn roles_still_narrow_the_product_tree() {
-        let out = tree(catalog(&["biz.mall", "crm.customers"]).await).await;
-        let roots = out["data"].as_array().unwrap();
-        assert_eq!(ids(roots), vec!["biz.mall".to_string()], "{out}");
-        assert!(
-            roots[0]["children"].as_array().unwrap().is_empty(),
-            "only the granted directory survives: {out}"
-        );
-    }
-
-    /// Product of the role-editor fixtures: pages, their grant buttons, one
-    /// platform-only page and one page of an application the product does not
-    /// ship. A tenant role lists the whole product except the platform-only node.
-    async fn role_catalog() -> SharedCatalog {
-        let catalog: SharedCatalog = MemoryCatalog::shared();
-        for (id, menu_type, parent, owner, permission) in [
-            ("system", "dir", None, "forge.module.system", None),
-            (
-                "system.users",
-                "menu",
-                Some("system"),
-                "forge.module.system",
-                Some("system.user.access"),
-            ),
-            (
-                "button:system.user.create",
-                "button",
-                Some("system.users"),
-                "forge.module.system",
-                Some("system.user.create"),
-            ),
-            (
-                "system.tenants",
-                "menu",
-                Some("system"),
-                "forge.module.system",
-                Some("system.tenant.access"),
-            ),
-            (
-                "mall.orders",
-                "menu",
-                None,
-                "forge.module.mall",
-                Some("mall.access"),
-            ),
-            (
-                "button:mall.order.refund",
-                "button",
-                Some("mall.orders"),
-                "forge.module.mall",
-                Some("mall.order.refund"),
-            ),
-            (
-                "crm.customers",
-                "menu",
-                None,
-                "forge.module.crm",
-                Some("crm.access"),
-            ),
-        ] {
-            catalog
-                .save_menu(MenuRecord {
-                    id: id.into(),
-                    parent_id: parent.map(str::to_string),
-                    title: id.into(),
-                    menu_type: menu_type.into(),
-                    permission: permission.map(str::to_string),
-                    owner_id: Some(owner.into()),
-                    ..Default::default()
-                })
-                .await
-                .unwrap();
-        }
-        catalog
-            .save_role(RoleRecord {
-                id: "t1-admin".into(),
-                tenant_id: Some(SINGLE_TENANT_ID.into()),
-                name: "管理员".into(),
-                menu_ids: [
-                    "system",
-                    "system.users",
-                    "button:system.user.create",
-                    "mall.orders",
-                    "button:mall.order.refund",
-                ]
-                .iter()
-                .map(|id| (*id).to_string())
-                .collect(),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        catalog
-            .save_membership(active_membership(
-                "u1",
-                SINGLE_TENANT_ID,
-                vec!["t1-admin".into()],
-                None,
-            ))
-            .await
-            .unwrap();
-        catalog
-    }
-
-    fn tree_ids(nodes: &[Value]) -> BTreeSet<String> {
-        let mut out = BTreeSet::new();
-        for node in nodes {
-            out.insert(node["id"].as_str().unwrap().to_string());
-            if let Some(children) = node["children"].as_array() {
-                out.extend(tree_ids(children));
-            }
-        }
-        out
-    }
-
-    fn id_set(value: &Value) -> BTreeSet<String> {
-        tree_ids(value["data"].as_array().unwrap())
-    }
-
-    /// The role editor needs the grant targets, buttons included: an actor
-    /// holding a button's code sees the button, even though navigation never
-    /// renders one. Menus outside the product ceiling stay excluded.
-    #[tokio::test]
-    async fn role_tree_carries_buttons_the_actor_holds() {
-        let apps = apps();
-        let out = tree_call(
-            role_catalog().await,
-            operator_products(&apps),
-            tenant_admin(),
-            &[("purpose", "role")],
-        )
-        .await
-        .unwrap();
-        let expected: BTreeSet<String> = [
-            "system",
-            "system.users",
-            "button:system.user.create",
-            "mall.orders",
-            "button:mall.order.refund",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect();
-        assert_eq!(id_set(&out), expected, "{out}");
-        assert!(
-            !id_set(&out).contains("crm.customers"),
-            "a menu outside the product ceiling is never offered, even when its code is held: {out}"
-        );
-    }
-
-    /// The save-side rule (`validate_role_grants`) is the filter: a node carrying
-    /// a code the actor does not hold cannot be granted, so it is not offered.
-    /// Directories and permission-less nodes stay as structure.
-    #[tokio::test]
-    async fn role_tree_hides_nodes_the_actor_cannot_grant() {
-        let apps = apps();
-        let out = tree_call(
-            role_catalog().await,
-            operator_products(&apps),
-            tenant_operator(),
-            &[("purpose", "role")],
-        )
-        .await
-        .unwrap();
-        let expected: BTreeSet<String> = ["system", "system.users"]
-            .into_iter()
-            .map(str::to_string)
-            .collect();
-        assert_eq!(id_set(&out), expected, "{out}");
-    }
-
-    /// A tenant role can never carry a platform-only menu
-    /// (`validate_tenant_menu_grants`), so the tenant editor must not offer one —
-    /// the product ceiling alone would, because it also ships the platform
-    /// application.
-    #[tokio::test]
-    async fn role_tree_drops_platform_only_menus_for_a_tenant_actor() {
-        let apps = apps();
-        let out = tree_call(
-            role_catalog().await,
-            operator_products(&apps),
-            tenant_admin(),
-            &[("purpose", "role")],
-        )
-        .await
-        .unwrap();
-        let ids = id_set(&out);
-        assert!(!ids.contains("system.tenants"), "{out}");
-        assert!(ids.contains("system.users"), "{out}");
-
-        // The same ceiling served to the deployment console does list it.
-        let platform = tree_call(
-            role_catalog().await,
-            operator_products(&apps),
-            platform_operator(),
-            &[("purpose", "role")],
-        )
-        .await
-        .unwrap();
-        assert!(id_set(&platform).contains("system.tenants"), "{platform}");
-    }
-
-    /// The shell projection adds display-only `shell.embed.*` directories. No
-    /// role may reference them (they are not stored menu rows), so the role
-    /// editor's ceiling is the pre-projection set.
-    #[tokio::test]
-    async fn role_tree_excludes_projection_synthetic_nodes() {
-        let apps = apps();
-        let products = operator_products(&apps);
-        let view = crate::AppShellView {
-            app_key: "forge.app.platform".into(),
-            packs: vec![crate::ShellPackProjection {
-                pack_id: "staff".into(),
-                title: "Staff".into(),
-                title_i18n: Default::default(),
-                sort: 0,
-                menu_ids: vec!["system.users".into()],
-                route_prefixes: vec!["/admin/users".into()],
-                required: false,
-            }],
-            projected_menu_ids: vec!["system.users".into()],
-            own_route_prefixes: vec!["/admin".into()],
-            hosted_route_prefixes: Vec::new(),
-            allowed_route_prefixes: vec!["/admin".into(), "/admin/users".into()],
-        };
-        let shell = Arc::new(crate::ShellResolver::new(
-            Arc::new(crate::AppShellIndex::from_views(vec![view])),
-            products.clone(),
-            role_catalog().await,
-            TenantScope::Single,
-            std::time::Duration::from_secs(60),
-        ));
-        let role_params: BTreeMap<String, String> =
-            [("purpose".to_string(), "role".to_string())].into_iter().collect();
-        let out = menus_tree(
-            tenant_admin(),
-            State(role_catalog().await),
-            State(Arc::new(TenantScope::Single) as SharedTenantScope),
-            State(Arc::new(apps) as SharedAppCatalog),
-            State(shell),
-            State(products),
-            Query(role_params),
-        )
-        .await
-        .unwrap();
-        let role_ids = id_set(&out.0);
-        assert!(
-            !role_ids.iter().any(|id| id.starts_with("shell.embed.")),
-            "synthetic projection dirs are not grant targets: {out:?}"
-        );
-        assert!(role_ids.contains("system.users"), "{out:?}");
-        assert!(role_ids.contains("button:system.user.create"), "{out:?}");
-    }
-
-    /// Navigation is untouched: no `purpose` and `purpose=nav` agree, buttons are
-    /// stripped and RBAC still narrows to the actor's roles.
-    #[tokio::test]
-    async fn navigation_purpose_still_strips_buttons() {
-        let apps = apps();
-        let products = operator_products(&apps);
-        let implicit = tree_call(role_catalog().await, products.clone(), tenant_admin(), &[])
-            .await
-            .unwrap();
-        let explicit = tree_call(
-            role_catalog().await,
-            products,
-            tenant_admin(),
-            &[("purpose", "nav")],
-        )
-        .await
-        .unwrap();
-        assert_eq!(implicit, explicit, "purpose=nav must mean the default reply");
-
-        let ids = id_set(&implicit);
-        assert!(ids.contains("system.users"), "{implicit}");
-        assert!(
-            !ids.iter().any(|id| id.starts_with("button:")),
-            "navigation never renders a button: {implicit}"
-        );
-        // The actor's tenant role does not list the platform-only page.
-        assert!(!ids.contains("system.tenants"), "{implicit}");
-    }
-
-    /// A hosted module the product does not install must never leak its menus,
-    /// and an owner-less node inherits the ownership of its ancestor — the
-    /// product ceiling resolves ownership exactly the same way. Single mode
-    /// entitles every hosted module by construction, so the check is pinned in
-    /// the multi-mode shell, where features follow the tenant's assignment.
-    #[tokio::test]
-    async fn owner_less_hosted_nodes_follow_their_ancestor_out_of_the_shell() {
-        use crate::catalog::{active_membership, TenantRecord, TenantStatus};
-        use crate::product_catalog::{HostedFeatures, ProductRegistry};
-        let descriptors = vec![
-            ModuleDescriptor::new("forge.module.system").module_kind(ModuleKind::Platform),
-            ModuleDescriptor::new("forge.module.mall").module_kind(ModuleKind::App),
-            ModuleDescriptor::new("forge.module.distribution")
-                .module_kind(ModuleKind::Hosted)
-                .hosted_by(["forge.module.mall"]),
-        ];
-        let surface = |owner: &str| {
-            (
-                owner.to_string(),
-                ApplicationSurface {
-                    title: owner.into(),
-                    title_i18n: Default::default(),
-                    icon: None,
-                    sort: 1,
-                    home_path: "/x".into(),
-                    includes: ShellIncludes::default(),
-                },
-            )
-        };
-        let apps = Arc::new(
-            AppCatalog::build(
-                &descriptors,
-                &[
-                    surface("forge.module.system"),
-                    surface("forge.module.mall"),
-                ],
-            )
-            .expect("apps"),
-        );
-        let hosted = HostedFeatures::build(&descriptors, &apps).expect("hosted features");
-        let catalog: SharedCatalog = MemoryCatalog::shared();
-        for (id, menu_type, parent, owner) in [
-            ("biz.mall", "dir", None, Some("forge.module.mall")),
-            ("mall.orders", "menu", Some("biz.mall"), Some("forge.module.mall")),
-            (
-                "dist.referrals",
-                "menu",
-                Some("biz.mall"),
-                Some("forge.module.distribution"),
-            ),
-            // Owner-less node authored under the hosted page: it belongs to the
-            // hosted module through its ancestor.
-            ("dist.inbox", "menu", Some("dist.referrals"), None),
-        ] {
-            catalog
-                .save_menu(MenuRecord {
-                    id: id.into(),
-                    parent_id: parent.map(str::to_string),
-                    title: id.into(),
-                    menu_type: menu_type.into(),
-                    owner_id: owner.map(str::to_string),
-                    ..Default::default()
-                })
-                .await
-                .unwrap();
-        }
-        catalog
-            .update_tenant_with_products(
-                TenantRecord {
-                    id: "t1".into(),
-                    name: "t1".into(),
-                    status: TenantStatus::Active,
-                    description: None,
-                    created_at: 1,
-                    updated_at: 1,
-                },
-                vec![PRODUCT.to_string()],
-            )
-            .await
-            .unwrap();
-        // The tenant role grants every node, the hosted ones included.
-        catalog
-            .save_role(RoleRecord {
-                id: "t1-ops".into(),
-                tenant_id: Some("t1".into()),
-                name: "运营".into(),
-                menu_ids: ["biz.mall", "mall.orders", "dist.referrals", "dist.inbox"]
-                    .iter()
-                    .map(|id| (*id).to_string())
-                    .collect(),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        catalog
-            .save_membership(active_membership("u1", "t1", vec!["t1-ops".into()], None))
-            .await
-            .unwrap();
-        let products: SharedProductRegistry = Arc::new(
-            ProductRegistry::load(
-                catalog.clone(),
-                apps.clone(),
-                Arc::new(crate::AppShellIndex::default()),
-                hosted,
-                vec![Product {
-                    id: PRODUCT.into(),
-                    title: "商城".into(),
-                    apps: vec!["forge.app.mall".into()],
-                    ..Default::default()
-                }],
-            )
-            .await
-            .expect("products"),
-        );
-        let shell = Arc::new(crate::ShellResolver::new(
-            Arc::new(crate::AppShellIndex::default()),
-            products.clone(),
-            catalog.clone(),
-            TenantScope::Multi,
-            std::time::Duration::from_secs(60),
-        ));
-        let mut user = actor();
-        user.tenant = forge_auth::TenantBinding::tenant("t1");
-        user.user.attrs.insert("tenant", "t1");
-        user.identity.attrs = user.user.attrs.clone();
-
-        let mut trees = Vec::new();
-        for purpose in ["nav", "role"] {
-            let params: BTreeMap<String, String> = [("purpose".to_string(), purpose.to_string())]
-                .into_iter()
-                .collect();
-            let out = menus_tree(
-                user.clone(),
-                State(catalog.clone()),
-                State(Arc::new(TenantScope::Multi) as SharedTenantScope),
-                State(apps.clone() as SharedAppCatalog),
-                State(shell.clone()),
-                State(products.clone()),
-                Query(params),
-            )
-            .await
-            .unwrap();
-            let ids = id_set(&out.0);
-            assert!(
-                ids.contains("biz.mall") && ids.contains("mall.orders"),
-                "{purpose}: the mall application stays: {out:?}"
-            );
-            assert!(
-                !ids.contains("dist.referrals") && !ids.contains("dist.inbox"),
-                "{purpose}: a hosted module the product does not install is out of both \
-                 the navigation and the grant targets: {out:?}"
-            );
-            trees.push(ids);
-        }
-        assert_eq!(
-            trees[0], trees[1],
-            "both purposes serve the same hosted-filtered tree"
-        );
-    }
-
-    /// An unknown `purpose` fails closed: the route answers a 400 instead of
-    /// silently serving navigation (a role editor would then think it read its
-    /// grant targets).
-    #[tokio::test]
-    async fn unknown_purpose_is_rejected() {
-        let apps = apps();
-        for purpose in ["admin", "", "Role", "roles"] {
-            let err = tree_call(
-                role_catalog().await,
-                operator_products(&apps),
-                tenant_admin(),
-                &[("purpose", purpose)],
-            )
-            .await
-            .unwrap_err();
-            assert!(
-                matches!(err, WebError::BadRequest(ref code) if code == MENU_TREE_PURPOSE_INVALID),
-                "{purpose:?}: {err:?}"
-            );
-        }
-    }
 }

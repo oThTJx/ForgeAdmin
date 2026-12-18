@@ -1,13 +1,12 @@
 //! SettingsService: typed key registry, override resolution, audited writes.
 //!
-//! Resolution order for `key` + tenant: tenant row (`scope = tenant`,
-//! `tenant_id = id`) → deployment row (`scope = deployment`, `tenant_id IS
-//! NULL`) → registered default. The revision counter lives in the database so
-//! multiple host replicas observe the same value.
+//! Resolution is strict per explicit scope (`deployment | tenant |
+//! tenant_product`): a row at the addressed scope or the registered default.
+//! There is no cross-scope fallback. The revision counter lives in the database
+//! so multiple host replicas observe the same value.
 
 use forge_admin_runtime::{AuditEntry, SharedAudit};
 use forge_contracts::settings::{SettingsKey, SettingsScope, SettingsWriteAuthority};
-use forge_kernel::core::TenantId;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 use std::collections::BTreeMap;
@@ -35,8 +34,12 @@ pub enum SettingsError {
     },
     #[error("settings key `{key}` requires a tenant context")]
     TenantRequired { key: String },
-    #[error("settings key `{key}` is deployment-scoped and takes no tenant")]
+    #[error("settings key `{key}` is deployment-scoped and takes no tenant or product")]
     TenantNotAllowed { key: String },
+    #[error("settings key `{key}` requires a tenant product context")]
+    TenantProductRequired { key: String },
+    #[error("settings key `{key}` takes no tenant product")]
+    TenantProductNotAllowed { key: String },
     #[error("settings storage: {0}")]
     Storage(String),
 }
@@ -46,6 +49,7 @@ pub enum SettingsError {
 #[serde(rename_all = "snake_case")]
 pub enum SettingsValueSource {
     Tenant,
+    TenantProduct,
     Deployment,
     Default,
 }
@@ -54,6 +58,7 @@ impl SettingsValueSource {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Tenant => "tenant",
+            Self::TenantProduct => "tenant_product",
             Self::Deployment => "deployment",
             Self::Default => "default",
         }
@@ -73,10 +78,114 @@ pub struct SettingsEntry {
     pub default: JsonValue,
     pub value: JsonValue,
     pub source: SettingsValueSource,
+    /// Tenant-product instance addressed by the context, when present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tenant_product_id: Option<String>,
     /// True when a `scope = tenant` override exists for the resolved tenant.
     pub has_tenant_override: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at_unix_ms: Option<u64>,
+}
+
+
+const ENC_PREFIX: &str = "enc:v1:";
+
+fn secret_cipher() -> SettingsResult<aes_gcm::Aes256Gcm> {
+    use aes_gcm::KeyInit;
+    use sha2::{Digest, Sha256};
+    let raw = std::env::var("FORGE_SETTINGS_ENCRYPTION_KEY")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            SettingsError::Storage(
+                "FORGE_SETTINGS_ENCRYPTION_KEY is required for secret settings".into(),
+            )
+        })?;
+    let key = Sha256::digest(raw.as_bytes());
+    aes_gcm::Aes256Gcm::new_from_slice(&key)
+        .map_err(|_| SettingsError::Storage("invalid settings encryption key".into()))
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+fn hex_decode(value: &str) -> Option<Vec<u8>> {
+    if value.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(value.len() / 2);
+    for i in (0..value.len()).step_by(2) {
+        out.push(u8::from_str_radix(&value[i..i + 2], 16).ok()?);
+    }
+    Some(out)
+}
+
+fn protect_value(key: &str, value: JsonValue) -> SettingsResult<JsonValue> {
+    if !crate::keys::is_secret_key(key) {
+        return Ok(value);
+    }
+    let Some(plain) = value.as_str() else {
+        return Ok(value);
+    };
+    use aes_gcm::aead::Aead;
+    let cipher = secret_cipher()?;
+    let nonce_bytes = uuid::Uuid::new_v4();
+    let nonce = aes_gcm::Nonce::from_slice(&nonce_bytes.as_bytes()[..12]);
+    let sealed = cipher
+        .encrypt(nonce, plain.as_bytes())
+        .map_err(|_| SettingsError::Storage("settings encryption failed".into()))?;
+    Ok(JsonValue::String(format!(
+        "{ENC_PREFIX}{}:{}",
+        hex_encode(&nonce_bytes.as_bytes()[..12]),
+        hex_encode(&sealed)
+    )))
+}
+
+fn unprotect_value(key: &str, value: JsonValue) -> SettingsResult<JsonValue> {
+    if !crate::keys::is_secret_key(key) {
+        return Ok(value);
+    }
+    let Some(encoded) = value.as_str() else {
+        return Ok(value);
+    };
+    if encoded.is_empty() {
+        return Ok(value);
+    }
+    let Some(rest) = encoded.strip_prefix(ENC_PREFIX) else {
+        return Err(SettingsError::Storage(
+            "secret settings value is not encrypted".into(),
+        ));
+    };
+    let Some((nonce_hex, cipher_hex)) = rest.split_once(':') else {
+        return Err(SettingsError::Storage(
+            "secret settings value is malformed".into(),
+        ));
+    };
+    let Some(nonce) = hex_decode(nonce_hex) else {
+        return Err(SettingsError::Storage(
+            "secret settings nonce is malformed".into(),
+        ));
+    };
+    let Some(data) = hex_decode(cipher_hex) else {
+        return Err(SettingsError::Storage(
+            "secret settings ciphertext is malformed".into(),
+        ));
+    };
+    use aes_gcm::aead::Aead;
+    let cipher = secret_cipher()?;
+    let plain = cipher
+        .decrypt(aes_gcm::Nonce::from_slice(&nonce), data.as_slice())
+        .map_err(|_| SettingsError::Storage("settings decryption failed".into()))?;
+    let text = String::from_utf8(plain)
+        .map_err(|_| SettingsError::Storage("settings plaintext invalid".into()))?;
+    Ok(JsonValue::String(text))
 }
 
 pub fn now_ms() -> u64 {
@@ -84,6 +193,48 @@ pub fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// Explicit settings context for one request/task. Missing pieces fail closed
+/// for scoped keys instead of falling back to another scope.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SettingsContext {
+    pub tenant_id: Option<String>,
+    pub tenant_product_id: Option<String>,
+}
+
+impl SettingsContext {
+    pub fn deployment() -> Self {
+        Self::default()
+    }
+
+    pub fn tenant(tenant_id: impl Into<String>) -> Self {
+        Self {
+            tenant_id: Some(tenant_id.into()),
+            tenant_product_id: None,
+        }
+    }
+
+    pub fn tenant_product(tenant_id: impl Into<String>, tenant_product_id: impl Into<String>) -> Self {
+        Self {
+            tenant_id: Some(tenant_id.into()),
+            tenant_product_id: Some(tenant_product_id.into()),
+        }
+    }
+
+    fn tenant_raw(&self) -> Option<&str> {
+        self.tenant_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+    }
+
+    fn product_raw(&self) -> Option<&str> {
+        self.tenant_product_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+    }
 }
 
 pub struct SettingsService {
@@ -133,32 +284,87 @@ impl SettingsService {
             .ok_or_else(|| SettingsError::UnknownKey(key.to_string()))
     }
 
-    /// Effective JSON value for `key` in the given tenant context.
-    pub async fn value(&self, key: &str, tenant: Option<&TenantId>) -> SettingsResult<JsonValue> {
-        let definition = self.key(key)?;
-        if let Some(tenant) = tenant {
-            if let Some(row) = self
-                .store
-                .read(SettingsScope::Tenant, Some(tenant.as_str()), key)
-                .await?
-            {
-                return typed(&definition, row.value);
+    fn row_locator<'a>(
+        definition: &SettingsKey,
+        context: &'a SettingsContext,
+    ) -> SettingsResult<(SettingsScope, Option<&'a str>, Option<&'a str>)> {
+        match definition.scope {
+            SettingsScope::Deployment => {
+                if context.tenant_id.is_some() {
+                    return Err(SettingsError::TenantNotAllowed {
+                        key: definition.key.clone(),
+                    });
+                }
+                Ok((SettingsScope::Deployment, None, None))
+            }
+            SettingsScope::Tenant => {
+                if context.tenant_product_id.is_some() {
+                    return Err(SettingsError::TenantProductNotAllowed {
+                        key: definition.key.clone(),
+                    });
+                }
+                let tenant = context.tenant_raw().ok_or_else(|| {
+                    SettingsError::TenantRequired {
+                        key: definition.key.clone(),
+                    }
+                })?;
+                Ok((SettingsScope::Tenant, Some(tenant), None))
+            }
+            SettingsScope::TenantProduct => {
+                let tenant = context.tenant_raw().ok_or_else(|| {
+                    SettingsError::TenantRequired {
+                        key: definition.key.clone(),
+                    }
+                })?;
+                let product = context.product_raw().ok_or_else(|| {
+                    SettingsError::TenantProductRequired {
+                        key: definition.key.clone(),
+                    }
+                })?;
+                Ok((SettingsScope::TenantProduct, Some(tenant), Some(product)))
             }
         }
-        if let Some(row) = self
-            .store
-            .read(SettingsScope::Deployment, None, key)
-            .await?
-        {
-            return typed(&definition, row.value);
+    }
+
+    /// Effective JSON value for `key` at its registered scope. No cross-scope
+    /// fallback: an unset row returns the key's registered default.
+    pub async fn value(
+        &self,
+        key: &str,
+        context: &SettingsContext,
+    ) -> SettingsResult<JsonValue> {
+        let definition = self.key(key)?;
+        let (scope, tenant, product) = Self::row_locator(&definition, context)?;
+        if let Some(row) = self.store.read(scope, tenant, product, key).await? {
+            let value = unprotect_value(key, row.value)?;
+            return typed(&definition, value);
         }
         typed(&definition, definition.default.clone())
     }
 
-    /// Typed bool read (the surface ADR-030 W3 consumes).
-    pub async fn bool(&self, key: &str, tenant: Option<&TenantId>) -> SettingsResult<bool> {
+    /// Deployment-only read used by the system transactional channel: ignores
+    /// tenant/product overrides entirely and falls back to `FORGE_SYSTEM_*` env
+    /// values for strip SKUs without a settings store.
+    pub async fn deployment_or_env(&self, key: &str) -> SettingsResult<JsonValue> {
         let definition = self.key(key)?;
-        let value = self.value(key, tenant).await?;
+        if let Some(row) = self
+            .store
+            .read(SettingsScope::Deployment, None, None, key)
+            .await?
+        {
+            let value = unprotect_value(key, row.value)?;
+            return typed(&definition, value);
+        }
+        if let Some(value) = crate::keys::system_channel_env_value(key, definition.value_type) {
+            return typed(&definition, value);
+        }
+        typed(&definition, definition.default.clone())
+    }
+
+    /// Typed bool read at the key's scope.
+    pub async fn bool(&self, key: &str, context: &SettingsContext) -> SettingsResult<bool> {
+        let definition = self.key(key)?;
+        let value = self.value(key, context).await?;
         match value {
             JsonValue::Bool(value) => Ok(value),
             _ => Err(SettingsError::TypeMismatch {
@@ -168,15 +374,19 @@ impl SettingsService {
         }
     }
 
-    /// Every registered key projected for the given tenant context.
-    pub async fn list(&self, tenant: Option<&TenantId>) -> SettingsResult<Vec<SettingsEntry>> {
+    /// Every registered key projected for the given context (strict per key
+    /// scope, no fallback).
+    pub async fn list(&self, context: &SettingsContext) -> SettingsResult<Vec<SettingsEntry>> {
         let rows = self.store.list().await?;
-        let mut by_key: BTreeMap<(String, Option<String>, String), SettingsRow> = BTreeMap::new();
-        for row in rows {
+        let mut by_key: BTreeMap<(String, Option<String>, Option<String>, String), SettingsRow> =
+            BTreeMap::new();
+        for mut row in rows {
+            row.value = unprotect_value(&row.key, row.value)?;
             by_key.insert(
                 (
                     row.scope.as_str().to_string(),
                     row.tenant_id.clone(),
+                    row.tenant_product_id.clone(),
                     row.key.clone(),
                 ),
                 row,
@@ -185,7 +395,7 @@ impl SettingsService {
         let definitions = self.keys();
         let mut entries = Vec::with_capacity(definitions.len());
         for definition in definitions {
-            entries.push(project(&definition, tenant, &by_key)?);
+            entries.push(project(&definition, context, &by_key)?);
         }
         Ok(entries)
     }
@@ -196,50 +406,48 @@ impl SettingsService {
     }
 
     /// Validate and persist one typed write; audit the change.
-    ///
-    /// `authority` is resolved from the session principal by the HTTP layer and
-    /// must match the registered key scope.
     pub async fn update(
         &self,
         key: &str,
         authority: SettingsWriteAuthority,
-        tenant: Option<&TenantId>,
+        context: &SettingsContext,
         value: JsonValue,
         remark: Option<String>,
         actor: Option<&str>,
     ) -> SettingsResult<(SettingsEntry, u64)> {
         let definition = self.key(key)?;
-        // A deployment-scoped key is platform-only. A tenant-scoped key accepts
-        // the platform deployment default and per-tenant overrides.
-        match (definition.scope, authority.scope()) {
-            (SettingsScope::Deployment, SettingsScope::Deployment) => {
-                if tenant.is_some() {
+        match authority {
+            SettingsWriteAuthority::Deployment => {
+                if context.tenant_id.is_some() {
                     return Err(SettingsError::TenantNotAllowed {
                         key: key.to_string(),
                     });
                 }
             }
-            (SettingsScope::Tenant, SettingsScope::Deployment) => {
-                if tenant.is_some() {
-                    return Err(SettingsError::TenantNotAllowed {
+            SettingsWriteAuthority::Tenant => {
+                if context.tenant_product_id.is_some() {
+                    return Err(SettingsError::TenantProductNotAllowed {
                         key: key.to_string(),
                     });
                 }
             }
-            (SettingsScope::Tenant, SettingsScope::Tenant) => {
-                if tenant.is_none() {
-                    return Err(SettingsError::TenantRequired {
-                        key: key.to_string(),
-                    });
-                }
-            }
-            (expected, actual) => {
-                return Err(SettingsError::ScopeMismatch {
-                    key: key.to_string(),
-                    expected: expected.as_str(),
-                    actual: actual.as_str(),
-                });
-            }
+            SettingsWriteAuthority::TenantProduct => {}
+        }
+        let row_scope = authority.scope();
+        if definition.scope != row_scope {
+            return Err(SettingsError::ScopeMismatch {
+                key: key.to_string(),
+                expected: definition.scope.as_str(),
+                actual: row_scope.as_str(),
+            });
+        }
+        let (scope, tenant_raw, product_raw) = Self::row_locator(&definition, context)?;
+        if scope != row_scope {
+            return Err(SettingsError::ScopeMismatch {
+                key: key.to_string(),
+                expected: definition.scope.as_str(),
+                actual: scope.as_str(),
+            });
         }
         if !definition.value_type.accepts(&value) {
             return Err(SettingsError::TypeMismatch {
@@ -247,14 +455,11 @@ impl SettingsService {
                 expected: definition.value_type.as_str(),
             });
         }
-        let tenant_raw = tenant.map(TenantId::as_str);
-        let row_scope = authority.scope();
-        let before = self
-            .store
-            .read(row_scope, tenant_raw, key)
-            .await?
-            .map(|row| row.value)
-            .unwrap_or(JsonValue::Null);
+        let before = match self.store.read(row_scope, tenant_raw, product_raw, key).await? {
+            Some(row) => unprotect_value(key, row.value)?,
+            None => JsonValue::Null,
+        };
+        let stored_value = protect_value(key, value.clone())?;
         let now = now_ms();
         let revision = self
             .store
@@ -262,8 +467,9 @@ impl SettingsService {
                 id: format!("set_{}", uuid::Uuid::new_v4().simple()),
                 scope: row_scope,
                 tenant_id: tenant_raw.map(str::to_string),
+                tenant_product_id: product_raw.map(str::to_string),
                 key: key.to_string(),
-                value: value.clone(),
+                value: stored_value,
                 remark,
                 updated_at_unix_ms: now,
             })
@@ -279,10 +485,21 @@ impl SettingsService {
             value,
             source: match row_scope {
                 SettingsScope::Tenant => SettingsValueSource::Tenant,
+                SettingsScope::TenantProduct => SettingsValueSource::TenantProduct,
                 SettingsScope::Deployment => SettingsValueSource::Deployment,
             },
+            tenant_product_id: product_raw.map(str::to_string),
             has_tenant_override: row_scope == SettingsScope::Tenant,
             updated_at_unix_ms: Some(now),
+        };
+        let audit_value = |value: JsonValue| -> JsonValue {
+            if crate::keys::is_secret_key(key)
+                && value.as_str().is_some_and(|raw| !raw.is_empty())
+            {
+                JsonValue::String("***".into())
+            } else {
+                value
+            }
         };
         self.audit
             .append(AuditEntry::new(
@@ -290,8 +507,8 @@ impl SettingsService {
                 "settings",
                 Some(key.to_string()),
                 "settings.write",
-                Some(before),
-                Some(entry.value.clone()),
+                Some(audit_value(before)),
+                Some(audit_value(entry.value.clone())),
             ))
             .await
             .map_err(SettingsError::Storage)?;
@@ -311,28 +528,24 @@ fn typed(definition: &SettingsKey, value: JsonValue) -> SettingsResult<JsonValue
 
 fn project(
     definition: &SettingsKey,
-    tenant: Option<&TenantId>,
-    rows: &BTreeMap<(String, Option<String>, String), SettingsRow>,
+    context: &SettingsContext,
+    rows: &BTreeMap<(String, Option<String>, Option<String>, String), SettingsRow>,
 ) -> SettingsResult<SettingsEntry> {
-    let lookup = |scope: SettingsScope, tenant: Option<&str>| {
-        rows.get(&(
-            scope.as_str().to_string(),
-            tenant.map(str::to_string),
-            definition.key.clone(),
-        ))
-    };
-    let tenant_row = tenant.and_then(|tenant| lookup(SettingsScope::Tenant, Some(tenant.as_str())));
-    let deployment_row = lookup(SettingsScope::Deployment, None);
-    let (value, source, updated_at) = if let Some(row) = tenant_row {
+    let (scope, tenant_raw, product_raw) = SettingsService::row_locator(definition, context)?;
+    let row = rows.get(&(
+        scope.as_str().to_string(),
+        tenant_raw.map(str::to_string),
+        product_raw.map(str::to_string),
+        definition.key.clone(),
+    ));
+    let (value, source, updated_at) = if let Some(row) = row {
         (
             row.value.clone(),
-            SettingsValueSource::Tenant,
-            Some(row.updated_at_unix_ms),
-        )
-    } else if let Some(row) = deployment_row {
-        (
-            row.value.clone(),
-            SettingsValueSource::Deployment,
+            match scope {
+                SettingsScope::Deployment => SettingsValueSource::Deployment,
+                SettingsScope::Tenant => SettingsValueSource::Tenant,
+                SettingsScope::TenantProduct => SettingsValueSource::TenantProduct,
+            },
             Some(row.updated_at_unix_ms),
         )
     } else {
@@ -358,7 +571,8 @@ fn project(
         default: definition.default.clone(),
         value,
         source,
-        has_tenant_override: tenant_row.is_some(),
+        tenant_product_id: product_raw.map(str::to_string),
+        has_tenant_override: scope == SettingsScope::Tenant && row.is_some(),
         updated_at_unix_ms: updated_at,
     })
 }

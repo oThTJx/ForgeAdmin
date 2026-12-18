@@ -44,7 +44,7 @@ pub use forge_budget::{
     BudgetPolicyError, BudgetPolicyRecord, BudgetScope, BudgetScopeKind, BudgetState,
     BudgetStatusView, BudgetWindow, MemoryBudgetLedger, ReserveOutcome, ReserveRequest,
 };
-pub use gateway::{ModelGatewayBuilder, UnifiedModelGateway};
+pub use gateway::{ModelGatewayBuilder, UnifiedModelGateway, UsageRecorder};
 pub use persistence::{
     media_units_from_usage, AttemptRecord, InvocationFinish, InvocationSink, InvocationStart,
     MediaJobSink, MemoryInvocationSink, MemoryMediaJobSink, PromptSnapshot, RecordingAdmissionLog,

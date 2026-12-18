@@ -16,8 +16,9 @@ use forge_module_storage::{SharedStorage, StorageHttpState};
 use forge_module_system::{
     protected_routes, public_routes, SharedAdminRuntime, SharedApiKeys, SharedCaptchas,
     SharedCatalog, SharedHasher, SharedInvalidation, SharedMfaPending, SharedPermissionCodes,
-    SharedPublisher, SharedSessions, SharedTotpStore, SharedTotpVerifier, SharedUsers,
-    SharedWebAuthn, SharedWebAuthnCreds, SystemState, TenantScope,
+    SharedPlatformInviteLedger, SharedPublisher, SharedSessions, SharedTotpStore,
+    SharedTotpVerifier, SharedUsers, SharedWebAuthn, SharedWebAuthnCreds, SystemState,
+    TenantScope,
 };
 use forge_module_system_api::SharedLoginMfa;
 use forge_module_task::{SharedJobAdmin, TaskHttpState};
@@ -25,6 +26,7 @@ use forge_web_axum::RouteCatalog;
 use http::Method;
 use std::sync::Arc;
 
+use crate::wiring::password_change::password_change_layer;
 use crate::wiring::product_scope::product_scope_layer;
 
 /// Inputs required to close [`SystemState`] and Admin SharedAdmin mounts.
@@ -57,6 +59,7 @@ pub struct RouteMountInput {
     pub trust_forwarded: bool,
     pub saved_views: SharedSavedViews,
     pub resources: Vec<forge_admin_runtime::AdminResourceSpec>,
+    pub scim: forge_module_system::routes::SharedScimStore,
     pub storage: Option<SharedStorage>,
     pub job_admin: Option<SharedJobAdmin>,
     pub messaging: Option<MessagingHttpState>,
@@ -82,6 +85,8 @@ pub struct RouteMountInput {
     pub shell_resolver: forge_module_system::SharedShellResolver,
     /// Tenant product entitlement catalog (Plan B).
     pub products: forge_module_system::SharedProductRegistry,
+    /// Platform invite tokens + activation outbox queue (Task 26).
+    pub invites: SharedPlatformInviteLedger,
 }
 
 pub struct MountedRoutes {
@@ -138,6 +143,7 @@ impl MessagePublisher for NoopMessagePublisher {
     }
 }
 
+
 pub fn build_system_state(input: &RouteMountInput) -> SystemState {
     SystemState {
         app_catalog: input.app_catalog.clone(),
@@ -166,6 +172,20 @@ pub fn build_system_state(input: &RouteMountInput) -> SystemState {
             crate::config::TenantMode::Single => TenantScope::Single,
             crate::config::TenantMode::Multi => TenantScope::Multi,
         }),
+        invites: input.invites.clone(),
+        tenant_attachments: crate::wiring::tenant_attachments::shared(input.storage.clone()),
+        scim: input.scim.clone(),
+        // OIDC stays off unless the provider settings are present.
+        oidc: forge_module_system::oidc::OidcRuntime::from_env().map(Arc::new),
+        // SAML: a bad public key closes the ACS route instead of failing boot.
+        saml: match forge_module_system::saml::SamlRuntime::from_env() {
+            Some(Ok(runtime)) => Some(Arc::new(runtime)),
+            Some(Err(error)) => {
+                tracing::warn!(%error, "SAML disabled: provider configuration is invalid");
+                None
+            }
+            None => None,
+        },
         cookie_secure: input.cookie_secure,
         trust_forwarded: input.trust_forwarded,
     }
@@ -347,10 +367,12 @@ pub fn mount_product_routes(
     Ok(MountedRoutes {
         public,
         public_catalog,
-        protected: protected.layer(middleware::from_fn_with_state(
-            shell_resolver,
-            product_scope_layer,
-        )),
+        protected: protected
+            .layer(middleware::from_fn(password_change_layer))
+            .layer(middleware::from_fn_with_state(
+                shell_resolver,
+                product_scope_layer,
+            )),
         protected_catalog,
         member,
         member_catalog,

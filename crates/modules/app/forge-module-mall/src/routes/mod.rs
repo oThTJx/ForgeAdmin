@@ -1,6 +1,7 @@
 //! Commerce HTTP: Admin operations + member storefront APIs.
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path, Query, State};
 use axum::routing::{delete, get, post};
@@ -45,6 +46,29 @@ pub struct MallHttpState {
     pub tenant_scoped: bool,
     pub refund_gateway: Option<Arc<dyn RefundGateway>>,
     pub notifier: Option<Arc<dyn MallNotifier>>,
+    /// Product instances whose default merchant/category rows were ensured.
+    pub ensured_defaults: Arc<Mutex<BTreeSet<String>>>,
+}
+
+async fn ensure_mall_defaults(
+    State(state): State<MallHttpState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if let Some(product) = forge_kernel::core::current_tenant_product_id() {
+        let should_ensure = state
+            .ensured_defaults
+            .lock()
+            .map(|mut ensured| ensured.insert(product))
+            .unwrap_or(true);
+        if should_ensure {
+            if let Err(error) = state.service.ensure_defaults().await {
+                return map(error).into_response();
+            }
+        }
+    }
+    next.run(req).await
 }
 
 async fn notify_order(state: &MallHttpState, order: &OrderView, title: &str, body: &str) {
@@ -692,7 +716,11 @@ pub fn protected_routes(state: MallHttpState) -> RouterContribution {
         .route("/admin/mall/returns/{id}/decide", post(decide_return))
         .route("/admin/mall/invoices", get(list_invoices))
         .route("/admin/mall/invoices/{id}/decide", post(decide_invoice))
-        .with_state(state);
+        .with_state(state.clone())
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            ensure_mall_defaults,
+        ));
     RouterContribution::new(router, catalog)
 }
 
@@ -1017,6 +1045,10 @@ pub fn member_routes(state: MallHttpState) -> MemberRouterContribution {
             "/mall/returns",
             get(member_returns).post(member_request_return),
         )
-        .with_state(state);
+        .with_state(state.clone())
+        .layer(axum::middleware::from_fn_with_state(
+            state,
+            ensure_mall_defaults,
+        ));
     MemberRouterContribution::new(router, catalog)
 }

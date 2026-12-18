@@ -1,5 +1,6 @@
 //! Host-aggregated menu seed contract (unique ids + Iconify icons).
 
+use forge_admin_runtime::MenuSurface;
 use forge_admin_server::catalog;
 use forge_admin_server::wiring::menu_app_validate::{
     validate_hosted_menu_mounts, validate_menu_app_domains, validate_menu_seed_ids,
@@ -74,4 +75,57 @@ fn host_menu_seeds_are_flat_and_domain_valid() {
     validate_menu_seed_ids(&seeds).expect("seed ids");
     validate_hosted_menu_mounts(&seeds, catalog::describe).expect("R8 mounts");
     validate_menu_app_domains(&seeds, catalog::describe).expect("app domains");
+}
+
+#[test]
+fn every_menu_and_button_seed_declares_surface() {
+    let seeds = active_menu_seed_fixture();
+    assert!(!seeds.is_empty());
+    for seed in &seeds {
+        assert!(
+            seed.surface.is_some(),
+            "menu seed {} ({}) must declare an explicit surface",
+            seed.id,
+            seed.menu_type
+        );
+    }
+}
+
+#[test]
+fn seed_surfaces_match_their_domain() {
+    let seeds = active_menu_seed_fixture();
+    let surface_of = |id: &str| {
+        seeds
+            .iter()
+            .find(|seed| seed.id == id)
+            .and_then(|seed| seed.surface)
+            .unwrap_or_else(|| panic!("missing seed {id}"))
+    };
+    assert_eq!(surface_of("system.users"), MenuSurface::Base);
+    assert_eq!(surface_of("button:system.user.create"), MenuSurface::Base);
+    assert_eq!(surface_of("profile"), MenuSurface::Base);
+    assert_eq!(surface_of("ops.files"), MenuSurface::Base);
+    assert_eq!(surface_of("button:storage.upload"), MenuSurface::Base);
+    assert_eq!(surface_of("ops.messaging.inbox"), MenuSurface::Base);
+    assert_eq!(
+        surface_of("ops.messaging.campaigns"),
+        MenuSurface::Capability
+    );
+    assert_eq!(
+        surface_of("ops.messaging.templates"),
+        MenuSurface::Capability
+    );
+    assert_eq!(
+        surface_of("button:messaging.campaign.send"),
+        MenuSurface::Capability
+    );
+    assert_eq!(surface_of("system.infra.mail"), MenuSurface::Control);
+    assert_eq!(surface_of("system.infra.sms"), MenuSurface::Control);
+    assert_eq!(surface_of("monitor.sessions"), MenuSurface::Base);
+    assert_eq!(surface_of("monitor.login_logs"), MenuSurface::Base);
+    assert_eq!(surface_of("monitor.audit"), MenuSurface::Base);
+    assert_eq!(surface_of("settings.general"), MenuSurface::Base);
+    assert_eq!(surface_of("settings.deployment"), MenuSurface::Control);
+    assert_eq!(surface_of("system.tenants"), MenuSurface::Control);
+    assert_eq!(surface_of("system.products"), MenuSurface::Control);
 }

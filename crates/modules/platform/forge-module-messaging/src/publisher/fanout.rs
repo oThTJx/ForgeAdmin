@@ -157,6 +157,8 @@ impl MessagingService {
                 if !skip_in_app {
                     let row = InboxRecord {
                         id: deterministic_inbox_id(camp_kind, campaign_id, user_id),
+                        // Campaigns are tenant-domain only — never write platform inbox.
+                        data_scope: forge_module_messaging_api::InboxDataScope::Tenant,
                         tenant_id: camp.tenant_id.clone(),
                         user_id: user_id.clone(),
                         recipient_kind: camp.recipient_kind.clone(),

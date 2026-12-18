@@ -17,7 +17,8 @@ impl CatalogRules for MemoryMemberDistribution {
         &self,
         filter: CatalogRuleFilter,
     ) -> Result<Vec<DistributionCatalogRule>, ApiError> {
-        let catalog = self.catalog.lock().expect("catalog");
+        let scoped = self.scoped();
+        let catalog = scoped.catalog.lock().expect("catalog");
         let mut rows: Vec<_> = catalog
             .iter()
             .filter(|row| {
@@ -71,8 +72,9 @@ impl CatalogRules for MemoryMemberDistribution {
         &self,
         rule: DistributionCatalogRule,
     ) -> Result<DistributionCatalogRule, ApiError> {
+        let scoped = self.scoped();
         rule.validate()?;
-        let mut catalog = self.catalog.lock().expect("catalog");
+        let mut catalog = scoped.catalog.lock().expect("catalog");
         let now = now_ms();
         if let Some(existing) = catalog.iter_mut().find(|row| same_key(row, &rule)) {
             existing.enabled = rule.enabled;
@@ -105,7 +107,8 @@ impl CatalogRules for MemoryMemberDistribution {
         subject_id: &str,
         level_id: Option<&str>,
     ) -> Result<(), ApiError> {
-        let mut catalog = self.catalog.lock().expect("catalog");
+        let scoped = self.scoped();
+        let mut catalog = scoped.catalog.lock().expect("catalog");
         let before = catalog.len();
         catalog.retain(|row| {
             !(row.tenant_id == tenant_id
@@ -128,7 +131,8 @@ impl CatalogRules for MemoryMemberDistribution {
         subject_id: &str,
         level_id: Option<&str>,
     ) -> Result<Option<DistributionCatalogRule>, ApiError> {
-        let catalog = self.catalog.lock().expect("catalog");
+        let scoped = self.scoped();
+        let catalog = scoped.catalog.lock().expect("catalog");
         Ok(catalog
             .iter()
             .find(|row| {

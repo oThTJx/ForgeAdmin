@@ -1,4 +1,18 @@
 use super::*;
+use crate::catalog::RoleScope;
+use crate::tenant::TenantAccess;
+
+/// Whether `dept` is addressable under the actor's shell access.
+fn dept_visible(access: Option<&TenantAccess>, dept: &DeptRecord) -> bool {
+    match access {
+        // Control shell: deployment org chart only.
+        Some(TenantAccess::All) => dept.data_scope == RoleScope::Deployment,
+        Some(TenantAccess::Tenant(tenant)) => {
+            dept.data_scope == RoleScope::Tenant && dept.tenant_id.as_deref() == Some(tenant.as_str())
+        }
+        None => false,
+    }
+}
 
 pub(crate) async fn list_depts(
     user: CurrentUser,
@@ -8,17 +22,44 @@ pub(crate) async fn list_depts(
 ) -> Result<Json<Value>, WebError> {
     require_perm(&user, "system.dept.access")?;
     let access = actor_access(&user, &scope)?;
-    let tenant_filter = access_filter(access.as_ref());
-    // Filter **before** paging so `total` describes the visible tenants.
+    // Filter **before** paging so `total` describes the visible shell.
     let depts: Vec<DeptRecord> = catalog
         .list_depts()
         .await
         .map_err(WebError::Internal)?
         .into_iter()
-        .filter(|d| tenant_filter.is_none() || d.tenant_id.as_deref() == tenant_filter)
+        .filter(|d| dept_visible(access.as_ref(), d))
         .collect();
     let (data, total) = page_records(depts, &params)?;
     Ok(Json(json!({ "data": data, "total": total })))
+}
+
+async fn ensure_dept_name_unique(
+    catalog: &dyn crate::catalog::CatalogStore,
+    dept: &DeptRecord,
+) -> Result<(), WebError> {
+    let name = dept.name.trim();
+    if name.is_empty() {
+        return Err(WebError::BadRequest("dept.name.required".into()));
+    }
+    let conflict = catalog
+        .list_depts()
+        .await
+        .map_err(WebError::Internal)?
+        .into_iter()
+        .any(|row| {
+            row.id != dept.id
+                && row.data_scope == dept.data_scope
+                && row.name.trim() == name
+                && match dept.data_scope {
+                    RoleScope::Deployment => true,
+                    RoleScope::Tenant => row.tenant_id == dept.tenant_id,
+                }
+        });
+    if conflict {
+        return Err(WebError::BadRequest("dept.name_conflict".into()));
+    }
+    Ok(())
 }
 
 pub(crate) async fn save_dept(
@@ -38,45 +79,55 @@ pub(crate) async fn save_dept(
         .get_dept(dept.id.clone())
         .await
         .map_err(WebError::Internal)?;
-    // A department of another tenant is not addressable: report it as missing so
-    // the caller cannot overwrite (or probe) it.
+    // Cross-scope / cross-tenant rows are not addressable (404, no probe).
     if let Some(existing) = &before {
-        if !access_visible(access.as_ref(), existing.tenant_id.as_deref()) {
+        if !dept_visible(access.as_ref(), existing) {
             return Err(WebError::NotFound);
         }
     }
-    let requested_tenant = dept
-        .tenant_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .or_else(|| before.as_ref().and_then(|row| row.tenant_id.clone()));
-    // A department is tenant-owned in **both** modes: single mode stamps the
-    // reserved `default`, multi mode resolves the session tenant (or the tenant a
-    // platform operator selected). There is no tenant-less department.
-    let target_tenant = resolve_write_tenant(&user, &scope, requested_tenant.as_deref())?
-        .ok_or_else(|| WebError::BadRequest("tenant_required".into()))?;
-    if let Some(existing) = before.as_ref().and_then(|row| row.tenant_id.as_deref()) {
-        if existing != target_tenant {
+    // Stamp domain from the shell: control → deployment; tenant/context → tenant.
+    let (data_scope, target_tenant) = match access.as_ref() {
+        Some(TenantAccess::All) => (RoleScope::Deployment, None),
+        Some(TenantAccess::Tenant(_)) => {
+            let requested_tenant = dept
+                .tenant_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .or_else(|| before.as_ref().and_then(|row| row.tenant_id.clone()));
+            let target_tenant = resolve_write_tenant(&user, &scope, requested_tenant.as_deref())?
+                .ok_or_else(|| WebError::BadRequest("tenant_required".into()))?;
+            (RoleScope::Tenant, Some(target_tenant))
+        }
+        None => return Err(WebError::Forbidden("tenant_required".into())),
+    };
+    if let Some(existing) = before.as_ref() {
+        if existing.data_scope != data_scope {
+            return Err(WebError::BadRequest("dept.scope_immutable".into()));
+        }
+        if existing.tenant_id != target_tenant {
             return Err(WebError::BadRequest("dept.tenant_immutable".into()));
         }
     }
-    match catalog
-        .get_tenant(target_tenant.clone())
-        .await
-        .map_err(WebError::Internal)?
-    {
-        Some(record) if record.status == crate::catalog::TenantStatus::Disabled => {
-            return Err(WebError::Forbidden("tenant_disabled".into()));
-        }
-        Some(_) => {}
-        None => catalog
-            .ensure_tenant(target_tenant.clone())
+    if let Some(tenant) = target_tenant.as_ref() {
+        match catalog
+            .get_tenant(tenant.clone())
             .await
-            .map_err(WebError::Internal)?,
+            .map_err(WebError::Internal)?
+        {
+            Some(record) if record.status == crate::catalog::TenantStatus::Disabled => {
+                return Err(WebError::Forbidden("tenant_disabled".into()));
+            }
+            Some(_) => {}
+            None => catalog
+                .ensure_tenant(tenant.clone())
+                .await
+                .map_err(WebError::Internal)?,
+        }
     }
-    dept.tenant_id = Some(target_tenant);
+    dept.data_scope = data_scope;
+    dept.tenant_id = target_tenant;
     // Only a *changed* parent link is validated — the same rule as a user's
     // `dept_id`: a form re-sends the stored value on every edit, so a stored
     // parent (a row predating required mode) would otherwise freeze
@@ -92,6 +143,7 @@ pub(crate) async fn save_dept(
     if !parent_unchanged {
         validate_dept_parent(
             &scope,
+            dept.data_scope,
             dept.tenant_id.as_deref(),
             &*catalog,
             next_parent.as_deref(),
@@ -99,6 +151,7 @@ pub(crate) async fn save_dept(
         .await?;
     }
     dept.parent_id = next_parent;
+    ensure_dept_name_unique(catalog.as_ref(), &dept).await?;
     catalog
         .save_dept(dept.clone())
         .await
@@ -156,7 +209,7 @@ pub(crate) async fn delete_dept(
     let Some(before) = before else {
         return Err(WebError::NotFound);
     };
-    if !access_visible(access.as_ref(), before.tenant_id.as_deref()) {
+    if !dept_visible(access.as_ref(), &before) {
         return Err(WebError::NotFound);
     }
     // Capture the roles whose custom scope names this department: the delete
@@ -195,6 +248,7 @@ pub(crate) async fn delete_dept(
 
 pub(crate) async fn validate_dept_parent(
     scope: &crate::tenant::TenantScope,
+    data_scope: RoleScope,
     tenant: Option<&str>,
     catalog: &dyn crate::catalog::CatalogStore,
     parent_id: Option<&str>,
@@ -207,7 +261,14 @@ pub(crate) async fn validate_dept_parent(
         .await
         .map_err(WebError::Internal)?;
     match parent {
-        Some(parent) if !scope.is_multi() || parent.tenant_id.as_deref() == tenant => Ok(()),
+        Some(parent)
+            if parent.data_scope == data_scope
+                && (!scope.is_multi()
+                    || data_scope == RoleScope::Deployment
+                    || parent.tenant_id.as_deref() == tenant) =>
+        {
+            Ok(())
+        }
         _ => Err(WebError::BadRequest(DEPT_PARENT_INVALID.into())),
     }
 }

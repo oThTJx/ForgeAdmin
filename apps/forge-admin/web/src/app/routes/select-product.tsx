@@ -1,9 +1,20 @@
 import { RequireAuth } from "@/app/auth/require-auth";
+import { postLoginPath } from "@/core/auth/post-login-nav";
+import { bumpSessionGeneration } from "@/core/auth/session-generation";
 import { client } from "@/runtime/forge-client";
 import type { ProductOption } from "@/core/platform/types";
 import { Button, Card, Flex, Spin, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+
+type BindProductResponse = {
+  home_path?: string | null;
+  scope?: string;
+  product_id?: string | null;
+  tenant_product_id?: string | null;
+  product_selection_required?: boolean;
+  products?: ProductOption[];
+};
 
 export default function SelectProductPage() {
   const { t } = useTranslation();
@@ -30,11 +41,31 @@ export default function SelectProductPage() {
     setBusy(product.id);
     setError(null);
     try {
-      const res = await client.post<{ home_path?: string | null }>(
+      const res = await client.post<BindProductResponse>(
         "/admin/session/product",
         { product_id: product.id },
       );
-      window.location.assign(res.home_path ?? product.home_path);
+      bumpSessionGeneration();
+      window.location.assign(
+        postLoginPath({
+          ...res,
+          products: res.products ?? [product],
+          home_path: res.home_path ?? product.home_path,
+        }),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(null);
+    }
+  };
+
+  const backToBase = async () => {
+    setBusy("__base__");
+    setError(null);
+    try {
+      const res = await client.post<BindProductResponse>("/admin/session/base", {});
+      bumpSessionGeneration();
+      window.location.assign(postLoginPath(res));
     } catch (err) {
       setError((err as Error).message);
       setBusy(null);
@@ -63,7 +94,11 @@ export default function SelectProductPage() {
         ) : (
           <Flex wrap gap={16}>
             {products.map((product) => (
-              <Card key={product.id} size="small" style={{ minWidth: 220 }}>
+              <Card
+                key={product.tenant_product_id ?? product.id}
+                size="small"
+                style={{ minWidth: 220 }}
+              >
                 <Flex vertical gap={12}>
                   <Typography.Text strong>{label(product)}</Typography.Text>
                   <Button
@@ -78,6 +113,14 @@ export default function SelectProductPage() {
             ))}
           </Flex>
         )}
+        <Button
+          type="link"
+          loading={busy === "__base__"}
+          onClick={() => void backToBase()}
+          style={{ alignSelf: "flex-start", paddingInline: 0 }}
+        >
+          {t("selectProduct.backToBase")}
+        </Button>
       </Flex>
     </RequireAuth>
   );

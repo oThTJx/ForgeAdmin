@@ -49,7 +49,7 @@ impl CatalogRules for PgMemberDistribution {
             "INSERT INTO distribution_catalog_rule
              (id,tenant_id,source_module,subject_kind,subject_id,level_id,enabled,mode,first_bps,second_bps,first_cents,second_cents,updated_at_unix_ms)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-             ON CONFLICT (tenant_id, source_module, subject_kind, subject_id, level_id) DO UPDATE SET
+             ON CONFLICT (tenant_id, tenant_product_id, source_module, subject_kind, subject_id, level_id) DO UPDATE SET
                enabled=EXCLUDED.enabled,
                mode=EXCLUDED.mode,
                first_bps=EXCLUDED.first_bps,

@@ -1,3 +1,4 @@
+import { useIdentity } from "@/core/auth/identity";
 import { client } from "@/runtime/forge-client";
 import { AdminState } from "@/ui/AdminState";
 import { Card, Switch, Typography, message } from "antd";
@@ -6,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 type SettingsEntry = {
   key: string;
   value_type: "bool" | "int" | "string";
-  scope: "deployment" | "tenant";
+  scope: "deployment" | "tenant" | "tenant_product";
   group: string;
   title_i18n: Record<string, string>;
   description?: string | null;
@@ -20,14 +21,29 @@ function title(entry: SettingsEntry): string {
   return entry.title_i18n["zh-CN"] ?? entry.title_i18n["en-US"] ?? entry.key;
 }
 
+function shellScope(identity: { scope?: string; domain?: string } | undefined) {
+  if (identity?.scope === "control") return "deployment";
+  if (identity?.scope === "product") return "tenant_product";
+  if (identity?.scope === "tenant_base") return "tenant";
+  return identity?.domain === "platform" ? "deployment" : "tenant";
+}
+
 export default function SettingsPage() {
+  const { data: identity } = useIdentity();
+  const scope = shellScope(identity);
   const [entries, setEntries] = useState<SettingsEntry[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const res = await client.get<{ data: SettingsEntry[] }>("/admin/settings");
-    setEntries(res.data ?? []);
-  }, []);
+    setEntries(
+      (res.data ?? []).filter(
+        (entry) =>
+          entry.scope === scope &&
+          (scope === "deployment" || !entry.key.startsWith("system_channel.")),
+      ),
+    );
+  }, [scope]);
 
   useEffect(() => {
     void load().catch((err: Error) => message.error(err.message));
@@ -56,6 +72,8 @@ export default function SettingsPage() {
       </Typography.Paragraph>
       {entries === null ? (
         <AdminState title="加载中…" />
+      ) : entries.length === 0 ? (
+        <AdminState title="当前作用域暂无可用设置项" />
       ) : (
         <div className="fa-settings-grid">
           {entries.map((entry) => (

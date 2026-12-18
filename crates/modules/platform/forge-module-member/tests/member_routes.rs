@@ -96,7 +96,7 @@ fn authed_app(members: SharedMembers) -> axum::Router {
     };
     member_authenticated_routes(state)
         .router
-        .layer(member_session_required(MemberAuthState { resolver }))
+        .layer(member_session_required(MemberAuthState { resolver, tenant_products: None }))
 }
 
 #[tokio::test]

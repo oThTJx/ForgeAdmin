@@ -47,33 +47,27 @@ mod tests {
     #[test]
     fn dict_type_and_item_rules() {
         assert!(validate_dict_type(&DictTypeRecord {
-            id: String::new(),
             code: "order_status".into(),
             name: "Order status".into(),
+            ..Default::default()
         })
         .is_ok());
         assert!(validate_dict_type(&DictTypeRecord {
-            id: String::new(),
-            code: "".into(),
             name: "x".into(),
+            ..Default::default()
         })
         .is_err());
         assert!(validate_dict_item(&DictItemRecord {
-            id: String::new(),
             type_code: "order_status".into(),
             label: "Open".into(),
-            label_i18n: Default::default(),
             value: "open".into(),
-            sort: 0,
+            ..Default::default()
         })
         .is_ok());
         assert!(validate_dict_item(&DictItemRecord {
-            id: String::new(),
-            type_code: "".into(),
             label: "Open".into(),
-            label_i18n: Default::default(),
             value: "open".into(),
-            sort: 0,
+            ..Default::default()
         })
         .is_err());
     }

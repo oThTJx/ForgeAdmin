@@ -21,9 +21,8 @@ impl RegionAgents for MemoryMemberDistribution {
         &self,
         filter: RegionAgentFilter,
     ) -> Result<Vec<RegionAgent>, ApiError> {
-        let mut rows: Vec<_> = self
-            .region_agents
-            .lock()
+        let scoped = self.scoped();
+        let mut rows: Vec<_> = scoped.region_agents.lock()
             .expect("region agents")
             .iter()
             .filter(|row| {
@@ -59,10 +58,9 @@ impl RegionAgents for MemoryMemberDistribution {
     }
 
     async fn upsert_region_agent(&self, agent: RegionAgent) -> Result<RegionAgent, ApiError> {
+        let scoped = self.scoped();
         agent.validate()?;
-        let member_exists = self
-            .members
-            .lock()
+        let member_exists = scoped.members.lock()
             .expect("members")
             .get(&(agent.tenant_id.clone(), agent.member_id.clone()))
             .map(|member| member.status == "active")
@@ -72,7 +70,7 @@ impl RegionAgents for MemoryMemberDistribution {
                 "region agent must be an active distributor".into(),
             ));
         }
-        let mut agents = self.region_agents.lock().expect("region agents");
+        let mut agents = scoped.region_agents.lock().expect("region agents");
         let now = now_ms();
         if let Some(existing) = agents.iter_mut().find(|row| {
             row.tenant_id == agent.tenant_id
@@ -101,7 +99,8 @@ impl RegionAgents for MemoryMemberDistribution {
     }
 
     async fn delete_region_agent(&self, tenant_id: &str, id: &str) -> Result<(), ApiError> {
-        let mut agents = self.region_agents.lock().expect("region agents");
+        let scoped = self.scoped();
+        let mut agents = scoped.region_agents.lock().expect("region agents");
         let before = agents.len();
         agents.retain(|row| !(row.tenant_id == tenant_id && row.id == id));
         if agents.len() == before {

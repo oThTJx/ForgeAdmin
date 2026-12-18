@@ -54,6 +54,7 @@ impl Seeder for TenantHostSampleSeeder {
 #[cfg(feature = "crm")]
 pub struct CrmSampleSeeder {
     pub db: Arc<dyn Executor>,
+    pub catalog: forge_module_system::SharedCatalog,
 }
 
 #[cfg(feature = "crm")]
@@ -76,12 +77,54 @@ impl Seeder for CrmSampleSeeder {
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
         Box::pin(async move {
-            forge_module_crm::seed_sample(self.db.as_ref())
+            use forge_kernel::core::{
+                with_tenant, with_tenant_product, TenantContext, TenantId, TenantProductScope,
+            };
+
+            let products = self
+                .catalog
+                .list_products()
                 .await
                 .map_err(|e| forge_seed::SeedError::RunFailed {
                     id: self.id().into(),
                     message: e,
                 })?;
+            let product_id = products
+                .first()
+                .map(|product| product.id.clone())
+                .ok_or_else(|| forge_seed::SeedError::RunFailed {
+                    id: self.id().into(),
+                    message: "crm sample requires a product catalog entry".into(),
+                })?;
+            for tenant in ["default", "tenant-b"] {
+                let tenant_id = TenantId::new(tenant).map_err(|e| {
+                    forge_seed::SeedError::RunFailed {
+                        id: self.id().into(),
+                        message: e.to_string(),
+                    }
+                })?;
+                let product_instance = format!("{tenant}:{product_id}");
+                let scope = TenantProductScope {
+                    tenant_id: tenant_id.clone(),
+                    tenant_product_id: product_instance.clone(),
+                };
+                with_tenant(
+                    TenantContext::Tenant(tenant_id),
+                    with_tenant_product(
+                        scope,
+                        forge_module_crm::seed_sample(
+                            self.db.as_ref(),
+                            tenant,
+                            &product_instance,
+                        ),
+                    ),
+                )
+                .await
+                .map_err(|e| forge_seed::SeedError::RunFailed {
+                    id: self.id().into(),
+                    message: e,
+                })?;
+            }
             Ok(report(1, 0))
         })
     }

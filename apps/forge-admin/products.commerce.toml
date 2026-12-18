@@ -6,7 +6,7 @@ id = "commerce.suite"
 title = "商城系统"
 title_i18n = { zh-CN = "商城系统", en-US = "Commerce" }
 apps = ["forge.app.mall", "forge.app.cms"]
-features = ["forge.module.distribution"]
+features = ["forge.module.distribution", "forge.module.payment", "forge.module.ai", "forge.module.integrations", "forge.module.messaging_business"]
+capability_menu_ids = ["biz.mall", "content.cms", "biz.distribution", "biz.payment", "ops.messaging.business", "ops.infra.mail", "ops.infra.sms", "ops.infra.storage", "ops.infra.channels", "ops.ai.connections"]
 home_path = "/biz/mall"
-menu_mode = "all"
 sort = 30

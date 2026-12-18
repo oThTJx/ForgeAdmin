@@ -1,6 +1,6 @@
 //! Menu + permission seeds owned by `forge.module.assistant`.
 
-use forge_admin_runtime::{button_seed, i18n_map, MenuSeed};
+use forge_admin_runtime::{button_seed, i18n_map, MenuSeed, MenuSurface};
 
 use crate::http::kb::PERMISSION_KB;
 use crate::http::{PERMISSION_APPROVAL_REVIEW, PERMISSION_CHAT};
@@ -9,6 +9,7 @@ use crate::MODULE_ID;
 pub(crate) fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
     let mut menus = vec![MenuSeed {
         id: "ops.assistant".into(),
+        surface: Some(MenuSurface::Control),
         parent_id: Some("ops".into()),
         title: "AI 助手".into(),
         title_i18n: i18n_map("AI 助手", "AI Assistant"),
@@ -25,6 +26,7 @@ pub(crate) fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
     if include_kb {
         menus.push(MenuSeed {
             id: "ops.kb".into(),
+            surface: Some(MenuSurface::Control),
             parent_id: Some("ops".into()),
             title: "知识库".into(),
             title_i18n: i18n_map("知识库", "Knowledge base"),
@@ -45,6 +47,7 @@ pub(crate) fn menu_seeds(include_kb: bool) -> Vec<MenuSeed> {
         "Review assistant replies",
         1,
         MODULE_ID,
+        MenuSurface::Control,
     ));
     menus
 }

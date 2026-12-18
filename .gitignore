@@ -67,3 +67,10 @@ scripts/check-docs-claims.fixtures/.run/
 /shots/
 /shots-*/
 /files-perf/
+
+# Playwright artifacts (browser smoke)
+/test-results/
+/playwright-report/
+/blob-report/
+apps/forge-admin/web/test-results/
+apps/forge-admin/web/playwright-report/

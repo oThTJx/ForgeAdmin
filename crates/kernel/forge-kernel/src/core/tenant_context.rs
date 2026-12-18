@@ -9,6 +9,28 @@ use std::future::Future;
 
 tokio::task_local! {
     static CURRENT_TENANT: TenantContext;
+    static CURRENT_TENANT_PRODUCT: TenantProductScope;
+}
+
+/// Trusted tenant-product execution scope (design 2026-12-18).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TenantProductScope {
+    pub tenant_id: TenantId,
+    pub tenant_product_id: String,
+}
+
+impl TenantProductScope {
+    pub fn new(tenant_id: TenantId, tenant_product_id: impl Into<String>) -> Result<Self, String> {
+        let tenant_product_id = tenant_product_id.into();
+        let trimmed = tenant_product_id.trim();
+        if trimmed.is_empty() {
+            return Err("tenant_product_id required".into());
+        }
+        Ok(Self {
+            tenant_id,
+            tenant_product_id: trimmed.to_string(),
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,4 +62,23 @@ pub fn current_tenant_id() -> Option<TenantId> {
         TenantContext::Tenant(id) => Some(id),
         TenantContext::Global => None,
     })
+}
+
+pub async fn with_tenant_product<F: Future>(
+    scope: TenantProductScope,
+    future: F,
+) -> F::Output {
+    CURRENT_TENANT_PRODUCT.scope(scope, future).await
+}
+
+pub fn current_tenant_product() -> Option<TenantProductScope> {
+    CURRENT_TENANT_PRODUCT.try_with(Clone::clone).ok()
+}
+
+pub fn current_tenant_product_id() -> Option<String> {
+    current_tenant_product().map(|scope| scope.tenant_product_id)
+}
+
+pub fn require_tenant_product_id() -> Result<String, String> {
+    current_tenant_product_id().ok_or_else(|| "tenant_product_required".to_string())
 }

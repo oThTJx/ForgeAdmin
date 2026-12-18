@@ -14,7 +14,7 @@ postgres = ["dep:forge-data-postgres", "dep:sqlx"]
 # Optional bridge: UserDirectory → JobActorValidator (does not reverse-depend from forge-jobs).
 jobs = ["dep:forge-jobs"]
 # Redis-backed sessions + login lockout (multi-instance shared state).
-redis = ["dep:redis", "dep:serde"]
+redis = ["dep:redis"]
 
 [dependencies]
 forge-kernel = { workspace = true }
@@ -27,7 +27,7 @@ axum = { workspace = true, optional = true }
 tower = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 serde_json = { workspace = true }
-serde = { workspace = true, optional = true }
+serde = { workspace = true }
 sqlx = { workspace = true, features = [
     "runtime-tokio",
     "postgres",

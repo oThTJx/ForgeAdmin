@@ -18,6 +18,7 @@ use forge_auth::{
 use forge_web_axum::WebError;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 /// Machine code: the session holds no product binding — the client must pick one.
@@ -40,14 +41,21 @@ fn json_response_with_cookie(
 /// several go to the picker, none means the account has nothing to enter.
 #[derive(Debug)]
 pub(super) struct ProductBinding {
+    /// Soft auto-bind hint for callers that still opt in; login/MFA ignore it.
+    #[allow(dead_code)]
     pub product_id: Option<String>,
     pub products: Vec<Value>,
+    #[allow(dead_code)]
     pub selection_required: bool,
 }
 
-fn product_summary(product: &crate::product_catalog::Product) -> Value {
+fn product_summary(
+    product: &crate::product_catalog::Product,
+    tenant_product_id: Option<&str>,
+) -> Value {
     json!({
         "id": product.id,
+        "tenant_product_id": tenant_product_id,
         "title": product.title,
         "title_i18n": product.title_i18n,
         "icon": product.icon,
@@ -62,11 +70,10 @@ fn product_summary(product: &crate::product_catalog::Product) -> Value {
 ///
 /// - `is_super_admin`: the whole catalog — the single root exception. No role is
 ///   read, and the tenant product assignment does not cap it.
-/// - otherwise: [`role_product_ids`](crate::role_product::role_product_ids) ∩
-///   catalog. A tenant binding additionally ∩
-///   [`CatalogStore::list_tenant_products`] — a role of a product the tenant is
-///   not assigned grants nothing. Both tenant-owned reads run under the session
-///   tenant context so Postgres RLS sees the tenant.
+/// - otherwise: the tenant's assigned products filtered by `can_enter`
+///   (role menu grants ∩ the product's capability menu ceiling). Both
+///   tenant-owned reads run under the session tenant context so Postgres RLS
+///   sees the tenant.
 ///
 /// Candidates are ordered by `sort`, then `id`; one binds directly, several go
 /// to the picker, zero is `no_product_granted` — login fails closed. There is no
@@ -79,33 +86,64 @@ pub(super) async fn resolve_login_product_binding(
     user: &UserAccount,
     binding: &TenantBinding,
 ) -> Result<ProductBinding, WebError> {
+    let mut instances: BTreeMap<String, String> = BTreeMap::new();
     let allowed: Option<BTreeSet<String>> = if is_super_admin(user) {
         None
     } else {
         Some(match binding {
-            TenantBinding::Global => crate::role_product::role_product_ids(catalog, &user.id, None)
-                .await
-                .map_err(WebError::Internal)?,
+            TenantBinding::Global => BTreeSet::new(),
             TenantBinding::Tenant { tenant_id } => {
                 let context = forge_kernel::core::TenantId::new(tenant_id.clone())
                     .map(forge_kernel::core::TenantContext::Tenant)
                     .map_err(|error| WebError::BadRequest(format!("invalid tenant: {error}")))?;
-                forge_kernel::core::with_tenant(context, async {
-                    let roles = crate::role_product::role_product_ids(
-                        catalog,
-                        &user.id,
-                        Some(tenant_id.as_str()),
-                    )
-                    .await?;
-                    let assigned: BTreeSet<String> = catalog
-                        .list_tenant_products(tenant_id.clone())
+                let (allowed, active_instances) = forge_kernel::core::with_tenant(context, async {
+                    let assigned = catalog.list_tenant_products(tenant_id.clone()).await?;
+                    let membership = catalog
+                        .get_membership(user.id.clone(), tenant_id.clone())
+                        .await?;
+                    let Some(m) = membership.filter(|m| {
+                        m.status == crate::catalog::MembershipStatus::Active
+                    }) else {
+                        return Ok((BTreeSet::new(), Vec::new()));
+                    };
+                    let held: BTreeSet<String> = m.role_ids.iter().cloned().collect();
+                    let is_owner = held.contains(&crate::owner::owner_role_id(tenant_id.as_str()));
+                    let menus = catalog.list_menus().await?;
+                    let roles = catalog.list_roles(tenant_id.clone()).await?;
+                    let mut raw = Vec::new();
+                    for role in roles {
+                        if role.status == crate::role_model::RoleStatus::Active
+                            && held.contains(&role.id)
+                        {
+                            raw.extend(role.menu_ids);
+                        }
+                    }
+                    let allowed: BTreeSet<String> = assigned
+                        .into_iter()
+                        .filter(|product_id| {
+                            products.get(product_id).is_some_and(|product| {
+                                crate::tenant_rbac::can_enter(
+                                    &raw,
+                                    is_owner,
+                                    &product.capability_menu_ids,
+                                    &menus,
+                                )
+                            })
+                        })
+                        .collect();
+                    let instances = catalog
+                        .list_tenant_product_instances(tenant_id.clone())
                         .await?
                         .into_iter()
-                        .collect();
-                    Ok::<BTreeSet<String>, String>(roles.intersection(&assigned).cloned().collect())
+                        .filter(|row| row.status == crate::catalog::TenantProductStatus::Active)
+                        .map(|row| (row.product_id, row.id))
+                        .collect::<Vec<_>>();
+                    Ok::<(BTreeSet<String>, Vec<(String, String)>), String>((allowed, instances))
                 })
                 .await
-                .map_err(WebError::Internal)?
+                .map_err(WebError::Internal)?;
+                instances = active_instances.into_iter().collect();
+                allowed
             }
         })
     };
@@ -130,7 +168,12 @@ pub(super) async fn resolve_login_product_binding(
         } else {
             Some(candidates[0].id.clone())
         },
-        products: candidates.iter().map(product_summary).collect(),
+        products: candidates
+            .iter()
+            .map(|product| {
+                product_summary(product, instances.get(&product.id).map(String::as_str))
+            })
+            .collect(),
         selection_required,
     })
 }
@@ -140,7 +183,7 @@ pub(super) struct BindProductIn {
     product_id: String,
 }
 
-/// `POST /admin/session/product` — bind (and rotate) the session's product.
+/// `POST /admin/session/product` — bind (and rotate) into the product shell.
 pub(super) async fn bind_session_product(
     user: CurrentUser,
     headers: http::HeaderMap,
@@ -157,7 +200,11 @@ pub(super) async fn bind_session_product(
         .map_err(WebError::Internal)?;
     let product_catalog = products.snapshot();
     let binding = match &user.tenant {
-        TenantBinding::Global => TenantBinding::Global,
+        TenantBinding::Global => {
+            return Err(WebError::BadRequest(
+                "control session cannot bind a product".into(),
+            ));
+        }
         TenantBinding::Tenant { tenant_id } => TenantBinding::tenant(tenant_id.as_str()),
     };
     let outcome = resolve_login_product_binding(
@@ -173,9 +220,21 @@ pub(super) async fn bind_session_product(
         .iter()
         .find(|card| card.get("id").and_then(Value::as_str) == Some(product_id.as_str()))
     else {
+        // No can_enter / not granted for this tenant membership.
         return Err(WebError::Forbidden("product_not_granted".into()));
     };
     let home_path = card.get("home_path").cloned();
+    let TenantBinding::Tenant { tenant_id } = &user.tenant else {
+        return Err(WebError::BadRequest(
+            "control session cannot bind a product".into(),
+        ));
+    };
+    let instance = catalog
+        .get_tenant_product_instance(tenant_id.clone(), product_id.clone())
+        .await
+        .map_err(WebError::Internal)?
+        .filter(|row| row.status == crate::catalog::TenantProductStatus::Active)
+        .ok_or_else(|| WebError::Forbidden("product_not_granted".into()))?;
 
     let current = sessions
         .get(&user.session_id)
@@ -184,18 +243,25 @@ pub(super) async fn bind_session_product(
         .ok_or_else(|| WebError::Unauthorized("session missing".into()))?;
     let now = unix_now();
     let new_id = new_session_id();
-    let rotated = SessionRecord {
-        session_id: new_id.clone(),
-        user_id: current.user_id,
-        permissions: user.user.permissions.clone(),
-        perm_version: user.user.perm_version,
-        entry_id: current.entry_id,
-        created_at_unix: now,
-        expires_at_unix: current.expires_at_unix,
-        tenant: current.tenant.clone(),
-        product_id: Some(product_id.clone()),
-    };
-    sessions.create(rotated).await.map_err(WebError::from)?;
+    let rotated = SessionRecord::build(
+        new_id.clone(),
+        current.user_id,
+        user.user.permissions.clone(),
+        user.user.perm_version,
+        current.entry_id,
+        now,
+        current.expires_at_unix,
+        current.tenant.clone(),
+        Some(product_id.clone()),
+    )
+    .map_err(WebError::BadRequest)?
+    .with_mfa_verified(current.mfa_verified)
+    .with_tenant_product_id(instance.id)
+    .map_err(WebError::BadRequest)?;
+    sessions
+        .create(rotated.clone())
+        .await
+        .map_err(WebError::from)?;
     sessions
         .delete(&user.session_id)
         .await
@@ -204,13 +270,107 @@ pub(super) async fn bind_session_product(
         .expires_at_unix
         .map(|exp| exp.saturating_sub(now))
         .unwrap_or(60 * 60 * 12);
+    let mut body = json!({
+        "ok": true,
+        "home_path": home_path,
+        "expires_at": current.expires_at_unix,
+        "tenant_binding": match &rotated.tenant {
+            TenantBinding::Global => json!({ "kind": "global" }),
+            TenantBinding::Tenant { tenant_id } => json!({
+                "kind": "tenant",
+                "tenant_id": tenant_id,
+            }),
+        },
+        "product_selection_required": false,
+    });
+    if let Some(obj) = body.as_object_mut() {
+        if let Some(shell) = super::auth::session_shell_fields(
+            &rotated,
+            super::auth::must_change_password(&user.user),
+        )
+        .as_object()
+        {
+            for (key, value) in shell {
+                obj.insert(key.clone(), value.clone());
+            }
+        }
+    }
     json_response_with_cookie(
-        &json!({
-            "ok": true,
-            "product_id": product_id,
-            "home_path": home_path,
-            "expires_at": current.expires_at_unix,
-        }),
+        &body,
+        set_session_cookie(&new_id, max_age, cookie.0),
+    )
+}
+
+/// `POST /admin/session/base` — clear product and land on tenant_base (rotate id).
+pub(super) async fn clear_session_product(
+    user: CurrentUser,
+    headers: http::HeaderMap,
+    State(sessions): State<SharedSessions>,
+    State(cookie): State<super::SecureSessionCookie>,
+) -> Result<Response, WebError> {
+    super::auth::require_same_origin(&headers)?;
+    if matches!(user.tenant, TenantBinding::Global) {
+        return Err(WebError::BadRequest(
+            "control session has no product shell to leave".into(),
+        ));
+    }
+    let current = sessions
+        .get(&user.session_id)
+        .await
+        .map_err(WebError::from)?
+        .ok_or_else(|| WebError::Unauthorized("session missing".into()))?;
+    let now = unix_now();
+    let new_id = new_session_id();
+    let rotated = SessionRecord::build(
+        new_id.clone(),
+        current.user_id,
+        user.user.permissions.clone(),
+        user.user.perm_version,
+        current.entry_id,
+        now,
+        current.expires_at_unix,
+        current.tenant.clone(),
+        None,
+    )
+    .map_err(WebError::BadRequest)?;
+    sessions
+        .create(rotated.clone())
+        .await
+        .map_err(WebError::from)?;
+    sessions
+        .delete(&user.session_id)
+        .await
+        .map_err(WebError::from)?;
+    let max_age = current
+        .expires_at_unix
+        .map(|exp| exp.saturating_sub(now))
+        .unwrap_or(60 * 60 * 12);
+    let mut body = json!({
+        "ok": true,
+        "expires_at": current.expires_at_unix,
+        "tenant_binding": match &rotated.tenant {
+            TenantBinding::Global => json!({ "kind": "global" }),
+            TenantBinding::Tenant { tenant_id } => json!({
+                "kind": "tenant",
+                "tenant_id": tenant_id,
+            }),
+        },
+        "product_selection_required": false,
+    });
+    if let Some(obj) = body.as_object_mut() {
+        if let Some(shell) = super::auth::session_shell_fields(
+            &rotated,
+            super::auth::must_change_password(&user.user),
+        )
+        .as_object()
+        {
+            for (key, value) in shell {
+                obj.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    json_response_with_cookie(
+        &body,
         set_session_cookie(&new_id, max_age, cookie.0),
     )
 }
@@ -245,7 +405,8 @@ pub(super) async fn list_my_products(
     Ok(Json(json!({
         "data": items,
         "product_id": user.product_id,
-        "product_selection_required": user.product_id.is_none() && !items.is_empty(),
+        // Explicit product switch only; control/tenant_base do not force the picker.
+        "product_selection_required": false,
     })))
 }
 
@@ -306,6 +467,7 @@ mod tests {
                     title: "Commerce".into(),
                     apps: vec!["forge.app.mall".into()],
                     home_path: "/biz/mall".into(),
+                    capability_menu_ids: vec!["biz.mall".into()],
                     ..Default::default()
                 },
                 crate::product_catalog::Product {
@@ -313,6 +475,7 @@ mod tests {
                     title: "Content".into(),
                     apps: vec!["forge.app.cms".into()],
                     home_path: "/content/cms".into(),
+                    capability_menu_ids: vec!["content.cms".into()],
                     ..Default::default()
                 },
             ],
@@ -329,29 +492,35 @@ mod tests {
         use super::{account, product_apps, two_products};
         use crate::app_catalog::AppCatalog;
         use crate::catalog::{
-            active_membership, MembershipStatus, MembershipStore, MemoryCatalog, RoleRecord,
-            RoleScope, RoleStore, TenantRecord, TenantStatus, TenantStore, UserTenantMembership,
+            active_membership, MembershipStatus, MembershipStore, MemoryCatalog, MenuStore,
+            RoleRecord, RoleScope, RoleStore, TenantRecord, TenantStatus, TenantStore,
+            UserTenantMembership,
         };
         use crate::product_catalog::{Product, ProductCatalog};
         use forge_auth::TenantBinding;
         use forge_web_axum::WebError;
 
         fn tenant_role(id: &str, tenant: &str, product: Option<&str>) -> RoleRecord {
+            let menu_ids = match product {
+                Some("commerce") => vec!["biz.mall".to_string()],
+                Some("content") => vec!["content.cms".to_string()],
+                Some("retired") => vec!["retired.cap".to_string()],
+                _ => Vec::new(),
+            };
             RoleRecord {
                 id: id.into(),
                 scope: RoleScope::Tenant,
                 tenant_id: Some(tenant.into()),
-                product_id: product.map(str::to_string),
                 name: id.into(),
+                menu_ids,
                 ..Default::default()
             }
         }
 
-        fn deployment_role(id: &str, product: &str) -> RoleRecord {
+        fn deployment_role(id: &str, _product: &str) -> RoleRecord {
             RoleRecord {
                 id: id.into(),
                 scope: RoleScope::Deployment,
-                product_id: Some(product.into()),
                 system: true,
                 name: id.into(),
                 ..Default::default()
@@ -362,7 +531,23 @@ mod tests {
             memory.save_role(role).await.unwrap();
         }
 
+        async fn store_capability_menus(memory: &MemoryCatalog) {
+            for id in ["biz.mall", "content.cms"] {
+                memory
+                    .save_menu(crate::catalog::MenuRecord {
+                        id: id.into(),
+                        title: id.into(),
+                        menu_type: "menu".into(),
+                        surface: crate::MenuSurface::Capability,
+                        ..Default::default()
+                    })
+                    .await
+                    .unwrap();
+            }
+        }
+
         async fn assign_products(memory: &MemoryCatalog, tenant: &str, products: &[&str]) {
+            store_capability_menus(memory).await;
             memory
                 .update_tenant_with_products(
                     TenantRecord {
@@ -541,39 +726,16 @@ mod tests {
             );
         }
 
-        /// Deployment domain: the platform membership's deployment roles decide;
-        /// no membership at all fails closed.
+        /// Global (deployment) identity never binds a product: it lands in the
+        /// control shell, so non-super principals get no product candidates.
         #[tokio::test]
-        async fn product_binding_deployment_domain_uses_platform_roles() {
+        async fn product_binding_global_domain_denies_non_super() {
             let memory = MemoryCatalog::new();
             let apps = product_apps();
-            store_role(&memory, deployment_role("sys:commerce", "commerce")).await;
-            memory
-                .save_membership(UserTenantMembership {
-                    user_id: "u1".into(),
-                    scope: RoleScope::Deployment,
-                    tenant_id: None,
-                    role_ids: vec!["sys:commerce".into()],
-                    status: MembershipStatus::Active,
-                    ..Default::default()
-                })
-                .await
-                .unwrap();
-
-            let binding = resolve_login_product_binding(
-                &memory,
-                &two_products(&apps),
-                &account("u1", false),
-                &TenantBinding::Global,
-            )
-            .await
-            .unwrap();
-            assert_eq!(binding.product_id.as_deref(), Some("commerce"));
-
             let err = resolve_login_product_binding(
                 &memory,
                 &two_products(&apps),
-                &account("nobody", false),
+                &account("u1", false),
                 &TenantBinding::Global,
             )
             .await
@@ -600,6 +762,231 @@ mod tests {
             .unwrap_err();
             assert!(
                 matches!(&err, WebError::Forbidden(code) if code == NO_PRODUCT_GRANTED),
+                "{err:?}"
+            );
+        }
+    }
+
+    mod session_shell_switch {
+        use super::super::{
+            bind_session_product, clear_session_product, BindProductIn,
+        };
+        use super::{account, product_apps, two_products};
+        use crate::catalog::{
+            active_membership, MembershipStore, MemoryCatalog, MenuStore, RoleRecord, RoleScope,
+            RoleStore, TenantRecord, TenantStatus, TenantStore,
+        };
+        use crate::product_catalog::ProductRegistry;
+        use crate::routes::{SecureSessionCookie, SharedCatalog, SharedSessions};
+        use axum::body::to_bytes;
+        use axum::extract::State;
+        use axum::Json;
+        use forge_auth::{
+            unix_now, CurrentUser, MemorySessionStore, SessionRecord, TenantBinding,
+        };
+        use forge_kernel::core::{AttrMap, Identity};
+        use forge_web_axum::WebError;
+        use http::HeaderMap;
+        use std::sync::Arc;
+
+        fn headers_same_origin() -> HeaderMap {
+            let mut headers = HeaderMap::new();
+            headers.insert(http::header::HOST, "localhost:3020".parse().unwrap());
+            headers.insert(
+                http::header::ORIGIN,
+                "http://localhost:3020".parse().unwrap(),
+            );
+            headers
+        }
+
+        fn tenant_user(session_id: &str) -> CurrentUser {
+            CurrentUser {
+                session_id: session_id.into(),
+                user: account("u1", false),
+                identity: Identity {
+                    user_id: Some("u1".into()),
+                    entry: None,
+                    attrs: AttrMap::new(),
+                    perm_version: 1,
+                },
+                tenant: TenantBinding::tenant("t1"),
+                product_id: None,
+                effective_permissions: None,
+            }
+        }
+
+        async fn seed_catalog() -> SharedCatalog {
+            let memory = MemoryCatalog::new();
+            memory
+                .save_menu(crate::catalog::MenuRecord {
+                    id: "biz.mall".into(),
+                    title: "Mall".into(),
+                    menu_type: "menu".into(),
+                    surface: crate::MenuSurface::Capability,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            memory
+                .update_tenant_with_products(
+                    TenantRecord {
+                        id: "t1".into(),
+                        name: "T1".into(),
+                        status: TenantStatus::Active,
+                        description: None,
+                        created_at: 0,
+                        updated_at: 0,
+                    },
+                    vec!["commerce".into()],
+                )
+                .await
+                .unwrap();
+            memory
+                .save_role(RoleRecord {
+                    id: "r1".into(),
+                    scope: RoleScope::Tenant,
+                    tenant_id: Some("t1".into()),
+                    name: "r1".into(),
+                    menu_ids: vec!["biz.mall".into()],
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            memory
+                .save_membership(active_membership(
+                    "u1",
+                    "t1",
+                    vec!["r1".into()],
+                    None,
+                ))
+                .await
+                .unwrap();
+            Arc::new(memory) as SharedCatalog
+        }
+
+        #[tokio::test]
+        async fn bind_product_rotates_to_product_shell() {
+            let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
+            sessions
+                .create(
+                    SessionRecord::build(
+                        "s1",
+                        "u1",
+                        vec![],
+                        1,
+                        Some("admin".into()),
+                        unix_now(),
+                        Some(unix_now() + 3600),
+                        TenantBinding::tenant("t1"),
+                        None,
+                    )
+                    .unwrap(),
+                )
+                .await
+                .unwrap();
+            let products = Arc::new(ProductRegistry::from_catalog(two_products(&product_apps())));
+            let resp = bind_session_product(
+                tenant_user("s1"),
+                headers_same_origin(),
+                State(seed_catalog().await),
+                State(products),
+                State(sessions.clone()),
+                State(SecureSessionCookie(false)),
+                Json(BindProductIn {
+                    product_id: "commerce".into(),
+                }),
+            )
+            .await
+            .expect("bind");
+            let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["scope"], "product");
+            assert_eq!(body["product_id"], "commerce");
+            assert_eq!(body["identity_domain"], "tenant");
+            assert!(sessions.get("s1").await.unwrap().is_none());
+            let list = sessions.list_sessions().await.unwrap();
+            assert_eq!(list.len(), 1);
+            assert_eq!(list[0].scope.as_str(), "product");
+            assert_eq!(list[0].product_id.as_deref(), Some("commerce"));
+        }
+
+        #[tokio::test]
+        async fn clear_product_returns_tenant_base_and_rotates_id() {
+            let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
+            sessions
+                .create(
+                    SessionRecord::build(
+                        "s1",
+                        "u1",
+                        vec![],
+                        1,
+                        Some("admin".into()),
+                        unix_now(),
+                        Some(unix_now() + 3600),
+                        TenantBinding::tenant("t1"),
+                        Some("commerce".into()),
+                    )
+                    .unwrap(),
+                )
+                .await
+                .unwrap();
+            let mut user = tenant_user("s1");
+            user.product_id = Some("commerce".into());
+            let resp = clear_session_product(
+                user,
+                headers_same_origin(),
+                State(sessions.clone()),
+                State(SecureSessionCookie(false)),
+            )
+            .await
+            .expect("clear");
+            let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["scope"], "tenant_base");
+            assert!(body["product_id"].is_null());
+            assert!(sessions.get("s1").await.unwrap().is_none());
+            let list = sessions.list_sessions().await.unwrap();
+            assert_eq!(list.len(), 1);
+            assert_eq!(list[0].scope.as_str(), "tenant_base");
+            assert!(list[0].product_id.is_none());
+        }
+
+        #[tokio::test]
+        async fn bind_ungranted_product_is_forbidden() {
+            let sessions: SharedSessions = Arc::new(MemorySessionStore::new());
+            sessions
+                .create(
+                    SessionRecord::build(
+                        "s1",
+                        "u1",
+                        vec![],
+                        1,
+                        Some("admin".into()),
+                        unix_now(),
+                        Some(unix_now() + 3600),
+                        TenantBinding::tenant("t1"),
+                        None,
+                    )
+                    .unwrap(),
+                )
+                .await
+                .unwrap();
+            let products = Arc::new(ProductRegistry::from_catalog(two_products(&product_apps())));
+            let err = bind_session_product(
+                tenant_user("s1"),
+                headers_same_origin(),
+                State(seed_catalog().await),
+                State(products),
+                State(sessions),
+                State(SecureSessionCookie(false)),
+                Json(BindProductIn {
+                    product_id: "content".into(),
+                }),
+            )
+            .await
+            .expect_err("ungranted");
+            assert!(
+                matches!(err, WebError::Forbidden(ref code) if code == "product_not_granted"),
                 "{err:?}"
             );
         }

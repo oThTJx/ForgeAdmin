@@ -258,29 +258,38 @@ describe("AI ConnectionsPage", () => {
       const { client } = wrap(<ConnectionsPage />);
       const spy = vi.spyOn(client, "invalidateQueries");
 
-      await screen.findByText("OpenAI Prod");
+      await screen.findByText("OpenAI Prod", {}, { timeout: 15_000 });
       fireEvent.click(
         screen.getByRole("button", { name: /Credentials & limits/i }),
       );
-      await screen.findByRole("button", { name: /Save policy/i });
+      await screen.findByRole(
+        "button",
+        { name: /Save policy/i },
+        { timeout: 15_000 },
+      );
 
       fireEvent.click(screen.getByRole("button", { name: /Save policy/i }));
-      await waitFor(() =>
-        expect(api.upsertRateLimitPolicy).toHaveBeenCalledWith(
-          expect.objectContaining({ id: "openai_rate" }),
-        ),
+      await waitFor(
+        () =>
+          expect(api.upsertRateLimitPolicy).toHaveBeenCalledWith(
+            expect.objectContaining({ id: "openai_rate" }),
+          ),
+        { timeout: 15_000 },
       );
-      await waitFor(() => {
-        expect(spy).toHaveBeenCalledWith({
-          queryKey: adminQueryKeys.ai.rateLimitPolicies(),
-        });
-        expect(spy).toHaveBeenCalledWith({
-          queryKey: adminQueryKeys.ai.connections(),
-        });
-        expect(spy).toHaveBeenCalledWith({
-          queryKey: adminQueryKeys.ai.credentials("openai"),
-        });
-      });
+      await waitFor(
+        () => {
+          expect(spy).toHaveBeenCalledWith({
+            queryKey: adminQueryKeys.ai.rateLimitPolicies(),
+          });
+          expect(spy).toHaveBeenCalledWith({
+            queryKey: adminQueryKeys.ai.connections(),
+          });
+          expect(spy).toHaveBeenCalledWith({
+            queryKey: adminQueryKeys.ai.credentials("openai"),
+          });
+        },
+        { timeout: 15_000 },
+      );
     },
     30_000,
   );

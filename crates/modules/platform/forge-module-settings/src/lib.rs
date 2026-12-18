@@ -1,6 +1,6 @@
 //! Settings module (Platform): one typed settings surface for the product.
 //!
-//! Owns `forge_settings` (deployment/tenant scoped rows), the typed key
+//! Owns `forge_settings` (deployment / tenant / tenant_product scoped rows), the typed key
 //! registry contributed through `SettingsKeyContribution`, override
 //! resolution, audited writes, the DB-backed revision counter and the Admin
 //! `/admin/settings` route.
@@ -8,22 +8,22 @@
 //! `forge_params` / `/admin/params` were removed in the MT2 cutover; this module
 //! is the only settings surface.
 
+pub mod keys;
 pub mod service;
 pub mod store;
-
-mod keys;
 mod routes;
 
 pub use keys::settings_keys;
 pub use routes::{protected_routes, SettingsHttpState};
 pub use service::{
-    now_ms, SettingsEntry, SettingsError, SettingsResult, SettingsService, SettingsValueSource,
+    now_ms, SettingsContext, SettingsEntry, SettingsError, SettingsResult, SettingsService,
+    SettingsValueSource,
 };
 pub use store::{ExecutorSettingsStore, MemorySettingsStore, SettingsRow, SettingsStore};
 
 use forge_admin_runtime::{
-    button_seed, i18n_map, MenuContribution, MenuSeed, MigrationContribution, MigrationFragment,
-    PermissionContribution,
+    button_seed, i18n_map, MenuContribution, MenuSeed, MenuSurface, MigrationContribution,
+    MigrationFragment, PermissionContribution,
 };
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_contracts::settings::SettingsKeyContribution;
@@ -38,8 +38,10 @@ pub const MODULE_ID: &str = "forge.module.settings";
 pub const COMPONENT_KEY: &str = "settings.general";
 pub const SETTINGS_PERMISSION_CODES: &[&str] = &[
     "settings.access",
+    "settings.deployment.access",
     "settings.deployment.write",
     "settings.tenant.write",
+    "settings.product.write",
 ];
 
 const SCHEMA_BASELINE: &str = include_str!("migrations/0001_baseline.sql");
@@ -93,6 +95,7 @@ impl SettingsModule {
     fn menu_seeds() -> Vec<MenuSeed> {
         let mut menus = vec![MenuSeed {
             id: "settings.general".into(),
+            surface: Some(MenuSurface::Base),
             parent_id: None,
             title: "系统设置".into(),
             title_i18n: i18n_map("系统设置", "Settings"),
@@ -105,21 +108,47 @@ impl SettingsModule {
             icon: Some("ri:settings-4-line".into()),
             ..MenuSeed::default()
         }];
+        menus.push(MenuSeed {
+            id: "settings.deployment".into(),
+            surface: Some(MenuSurface::Control),
+            parent_id: None,
+            title: "部署配置".into(),
+            title_i18n: i18n_map("部署配置", "Deployment settings"),
+            path: Some("/admin/settings/deployment".into()),
+            component_key: Some("settings.deployment".into()),
+            permission: Some("settings.deployment.access".into()),
+            menu_type: "menu".into(),
+            sort: 51,
+            owner_id: MODULE_ID.into(),
+            icon: Some("ri:shield-keyhole-line".into()),
+            ..MenuSeed::default()
+        });
         menus.push(button_seed(
-            "settings.general",
+            "settings.deployment",
             "settings.deployment.write",
             "修改部署设置",
             "Write deployment settings",
             1,
             MODULE_ID,
+            MenuSurface::Control,
         ));
         menus.push(button_seed(
             "settings.general",
             "settings.tenant.write",
             "修改租户设置",
             "Write tenant settings",
+            1,
+            MODULE_ID,
+            MenuSurface::Base,
+        ));
+        menus.push(button_seed(
+            "settings.general",
+            "settings.product.write",
+            "修改产品设置",
+            "Write product settings",
             2,
             MODULE_ID,
+            MenuSurface::Base,
         ));
         menus
     }

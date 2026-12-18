@@ -7,39 +7,93 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use forge_auth::{require_permission, CurrentUser};
 use forge_contracts::settings::{SettingsScope, SettingsWriteAuthority};
-use forge_kernel::core::{attrs_tenant, attrs_tenant_context, permissions_grant, TenantId};
+use forge_auth::TenantBinding;
+use forge_kernel::core::TenantId;
 use forge_web_axum::{RouteCatalog, RouterContribution, WebError};
 use http::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::service::{SettingsError, SettingsService};
+use crate::service::{SettingsContext, SettingsError, SettingsService};
 
 #[derive(Clone)]
 pub struct SettingsHttpState {
     pub service: Arc<SettingsService>,
 }
 
-/// Session-resolved settings audience: platform operators may target one
-/// tenant context; tenant users are pinned to their own tenant.
+/// Session-resolved settings audience. The shell pins the scope:
+/// control → deployment, tenant_base → tenant, product → tenant_product.
 struct Audience {
+    scope: SettingsScope,
     platform: bool,
     tenant: Option<TenantId>,
+    tenant_product_id: Option<String>,
+}
+
+impl Audience {
+    fn context(&self) -> SettingsContext {
+        SettingsContext {
+            tenant_id: self.tenant.as_ref().map(|id| id.as_str().to_string()),
+            tenant_product_id: self.tenant_product_id.clone(),
+        }
+    }
 }
 
 fn audience(user: &CurrentUser) -> Result<Audience, WebError> {
-    let platform = permissions_grant(user.user.permissions.iter().map(String::as_str), "*");
-    let tenant = if platform {
-        attrs_tenant_context(&user.user.attrs)
-            .map(TenantId::new)
-            .transpose()
-            .map_err(|_| WebError::Forbidden("tenant_invalid".into()))?
+    match &user.tenant {
+        TenantBinding::Global => Ok(Audience {
+            scope: SettingsScope::Deployment,
+            platform: true,
+            tenant: None,
+            tenant_product_id: None,
+        }),
+        TenantBinding::Tenant { tenant_id } => {
+            let tenant = TenantId::new(tenant_id.clone())
+                .map_err(|_| WebError::Forbidden("tenant_invalid".into()))?;
+            if user.product_id.is_some() {
+                let product = user
+                    .tenant_product_id()
+                    .map(str::to_string)
+                    .filter(|id| !id.trim().is_empty())
+                    .ok_or_else(|| WebError::Forbidden("tenant_product_required".into()))?;
+                Ok(Audience {
+                    scope: SettingsScope::TenantProduct,
+                    platform: false,
+                    tenant: Some(tenant),
+                    tenant_product_id: Some(product),
+                })
+            } else {
+                Ok(Audience {
+                    scope: SettingsScope::Tenant,
+                    platform: false,
+                    tenant: Some(tenant),
+                    tenant_product_id: None,
+                })
+            }
+        }
+    }
+}
+
+fn mask_entry(mut entry: crate::service::SettingsEntry) -> crate::service::SettingsEntry {
+    if crate::keys::is_secret_key(&entry.key) {
+        let non_empty = entry
+            .value
+            .as_str()
+            .map(|v| !v.is_empty())
+            .unwrap_or(false);
+        if non_empty {
+            entry.value = Value::String("***".into());
+        }
+    }
+    entry
+}
+
+fn mask_value(key: &str, value: Value) -> Value {
+    if crate::keys::is_secret_key(key) && value.as_str().is_some_and(|v| !v.is_empty()) {
+        Value::String("***".into())
     } else {
-        let raw = attrs_tenant(&user.user.attrs)
-            .ok_or_else(|| WebError::Forbidden("tenant_required".into()))?;
-        Some(TenantId::new(raw).map_err(|_| WebError::Forbidden("tenant_invalid".into()))?)
-    };
-    Ok(Audience { platform, tenant })
+        value
+    }
 }
 
 fn map(error: SettingsError) -> WebError {
@@ -50,7 +104,9 @@ fn map(error: SettingsError) -> WebError {
         | SettingsError::TypeMismatch { .. } => WebError::BadRequest(error.to_string()),
         SettingsError::ScopeMismatch { .. }
         | SettingsError::TenantRequired { .. }
-        | SettingsError::TenantNotAllowed { .. } => WebError::Forbidden(error.to_string()),
+        | SettingsError::TenantNotAllowed { .. }
+        | SettingsError::TenantProductRequired { .. }
+        | SettingsError::TenantProductNotAllowed { .. } => WebError::Forbidden(error.to_string()),
         SettingsError::Storage(message) => {
             tracing::error!(error = %message, "settings storage failure");
             WebError::Internal("settings storage error".into())
@@ -62,18 +118,25 @@ async fn list_settings(
     user: CurrentUser,
     State(state): State<SettingsHttpState>,
 ) -> Result<Json<Value>, WebError> {
-    require_permission(&user, "settings.access")?;
+    require_permission(&user, "settings.access")
+        .or_else(|_| require_permission(&user, "settings.deployment.access"))?;
     let audience = audience(&user)?;
-    let entries = state
+    let entries: Vec<_> = state
         .service
-        .list(audience.tenant.as_ref())
+        .list(&audience.context())
         .await
-        .map_err(map)?;
+        .map_err(map)?
+        .into_iter()
+        .filter(|entry| entry.scope == audience.scope.as_str())
+        .map(mask_entry)
+        .collect();
     let revision = state.service.revision().await.map_err(map)?;
     Ok(Json(json!({
         "data": entries,
         "revision": revision,
+        "scope": audience.scope.as_str(),
         "tenant": audience.tenant.as_ref().map(TenantId::as_str),
+        "tenant_product_id": audience.tenant_product_id,
     })))
 }
 
@@ -88,55 +151,65 @@ async fn update_setting(
     user: CurrentUser,
     State(state): State<SettingsHttpState>,
     Path(key): Path<String>,
+    headers: axum::http::HeaderMap,
     Json(body): Json<SettingsUpdateBody>,
 ) -> Result<Json<Value>, WebError> {
     let definition = state.service.key(&key).map_err(map)?;
     let audience = audience(&user)?;
-    // Target scope follows the registered key and the session binding: a
-    // deployment-scoped key is platform-only; a tenant-scoped key is written as
-    // the platform deployment default when the operator has no tenant context,
-    // otherwise as that tenant's override.
-    let target = match definition.scope {
-        SettingsScope::Deployment => SettingsScope::Deployment,
-        SettingsScope::Tenant => {
-            if audience.platform && audience.tenant.is_none() {
-                SettingsScope::Deployment
-            } else {
-                SettingsScope::Tenant
-            }
-        }
-    };
-    let (authority, tenant) = match target {
+    if definition.scope != audience.scope {
+        return Err(WebError::Forbidden(format!(
+            "settings key `{key}` is {}-scoped; current shell is {}",
+            definition.scope.as_str(),
+            audience.scope.as_str()
+        )));
+    }
+    match definition.scope {
         SettingsScope::Deployment => {
             if !audience.platform {
                 return Err(WebError::Forbidden(
                     "deployment settings are platform-managed".into(),
                 ));
             }
+            require_permission(&user, "settings.deployment.access")?;
             require_permission(&user, "settings.deployment.write")?;
-            (SettingsWriteAuthority::Deployment, None)
         }
         SettingsScope::Tenant => {
             require_permission(&user, "settings.tenant.write")?;
-            let tenant = audience
-                .tenant
-                .clone()
-                .ok_or_else(|| WebError::Forbidden("tenant_required".into()))?;
-            (SettingsWriteAuthority::Tenant, Some(tenant))
         }
-    };
+        SettingsScope::TenantProduct => {
+            require_permission(&user, "settings.product.write")?;
+        }
+    }
+    // Channel credentials are deployment secrets: when approvals are enabled a
+    // second operator must have approved exactly this key.
+    if key.starts_with("system_channel.") {
+        let approval_id = headers
+            .get("x-forge-approval-id")
+            .and_then(|value| value.to_str().ok());
+        forge_admin_runtime::approvals::require_approval(
+            "system_channel.write",
+            &key,
+            approval_id,
+        )?;
+    }
     let (entry, revision) = state
         .service
         .update(
             &key,
-            authority,
-            tenant.as_ref(),
+            match definition.scope {
+                SettingsScope::Deployment => SettingsWriteAuthority::Deployment,
+                SettingsScope::Tenant => SettingsWriteAuthority::Tenant,
+                SettingsScope::TenantProduct => SettingsWriteAuthority::TenantProduct,
+            },
+            &audience.context(),
             body.value,
             body.remark,
             Some(&user.user.id),
         )
         .await
         .map_err(map)?;
+    let mut entry = mask_entry(entry);
+    entry.value = mask_value(&key, entry.value.clone());
     Ok(Json(json!({ "data": entry, "revision": revision })))
 }
 

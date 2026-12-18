@@ -4,6 +4,7 @@
 //! [`MemoryCatalog`] backs examples and unit tests with the same async contract.
 
 use crate::role_model::{DataScope, RoleStatus};
+use forge_admin_runtime::MenuSurface;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -27,6 +28,7 @@ mod memory_tenants;
 pub use product_store::ProductStore;
 pub use membership::{
     active_membership, active_membership_at, ensure_platform_assignment_allowed,
+    ensure_tenant_assignment_allowed, TENANT_MEMBERSHIP_REQUIRES_TENANT_USER,
     validate_membership_domain,
     MembershipStatus, MembershipStore, MemoryMembershipStore, UserTenantMembership,
     PLATFORM_ROLE_REQUIRES_PLATFORM_USER,
@@ -93,14 +95,15 @@ pub struct RoleRecord {
     /// the handler stamps the addressed domain.
     #[serde(default)]
     pub tenant_id: Option<String>,
-    /// Product this role belongs to; `None` for roles outside any product.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub product_id: Option<String>,
-    /// Platform-seeded role flag: the product-derived system role.
+    /// Server-managed role flag (built-in Owner / seeded templates); not user-authored.
     #[serde(default)]
     pub system: bool,
     pub name: String,
     pub menu_ids: Vec<String>,
+    /// Stable permission codes the role grants (dual-written with `menu_ids`
+    /// during the menu-projection migration, W7-1).
+    #[serde(default)]
+    pub permission_codes: Vec<String>,
     pub remark: Option<String>,
     #[serde(default)]
     pub data_scope: DataScope,
@@ -122,10 +125,10 @@ impl Default for RoleRecord {
             id: String::new(),
             scope: RoleScope::Tenant,
             tenant_id: None,
-            product_id: None,
             system: false,
             name: String::new(),
             menu_ids: Vec::new(),
+            permission_codes: Vec::new(),
             remark: None,
             data_scope: DataScope::SelfOnly,
             dept_ids: Vec::new(),
@@ -143,9 +146,7 @@ impl Default for RoleRecord {
 /// - deployment: no tenant (the platform domain has exactly one root, the
 ///   `is_super_admin` flag, design §6).
 ///
-/// `product_id` is required by the host / PG baseline (`NOT NULL`) and by the
-/// role console (`product_required`); Memory fixtures may still omit it, and
-/// the empty-role maintenance grant fails closed on a missing product.
+
 pub fn validate_role_domain(role: &RoleRecord) -> CatalogResult<()> {
     match role.scope {
         RoleScope::Tenant => {
@@ -186,6 +187,8 @@ pub struct MenuRecord {
     pub title_i18n: BTreeMap<String, String>,
     /// `dir` | `menu` | `link`
     pub menu_type: String,
+    #[serde(default)]
+    pub surface: MenuSurface,
     pub path: Option<String>,
     pub component_key: Option<String>,
     pub permission: Option<String>,
@@ -229,6 +232,7 @@ impl Default for MenuRecord {
             title: String::new(),
             title_i18n: BTreeMap::new(),
             menu_type: "menu".into(),
+            surface: MenuSurface::Control,
             path: None,
             component_key: None,
             permission: None,
@@ -259,6 +263,8 @@ impl Default for MenuRecord {
 pub struct MenuWrite {
     pub parent_id: Option<String>,
     pub title: String,
+    #[serde(default)]
+    pub surface: Option<String>,
     #[serde(default)]
     pub title_i18n: BTreeMap<String, String>,
     pub menu_type: String,
@@ -294,6 +300,11 @@ pub struct MenuWrite {
 }
 
 impl MenuWrite {
+    pub fn require_surface(&self) -> Result<MenuSurface, &'static str> {
+        let raw = self.surface.as_deref().ok_or("menu.surface.required")?;
+        MenuSurface::parse(raw).ok_or("menu.surface.invalid")
+    }
+
     pub fn into_record(
         mut self,
         id: String,
@@ -326,6 +337,11 @@ impl MenuWrite {
             title: self.title,
             title_i18n: self.title_i18n,
             menu_type: self.menu_type,
+            surface: self
+                .surface
+                .as_deref()
+                .and_then(MenuSurface::parse)
+                .unwrap_or(MenuSurface::Control),
             path: self.path,
             component_key: self.component_key,
             permission: self.permission,
@@ -358,6 +374,7 @@ impl MenuRecord {
             title: self.title.clone(),
             title_i18n: self.title_i18n.clone(),
             menu_type: self.menu_type.clone(),
+            surface: Some(self.surface.as_str().to_string()),
             path: self.path.clone(),
             component_key: self.component_key.clone(),
             permission: self.permission.clone(),
@@ -381,7 +398,7 @@ impl MenuRecord {
     }
 }
 
-fn now_unix_secs() -> u64 {
+pub(crate) fn now_unix_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs())
@@ -396,6 +413,8 @@ pub struct DeptRecord {
     pub name: String,
     pub sort: i32,
     pub status: String,
+    #[serde(default)]
+    pub data_scope: RoleScope,
     /// Owning tenant. Product paths always stamp a real id (single mode uses
     /// `default`). `None` is invalid for PG (`NOT NULL`) and invisible to
     /// tenant-scoped reads in memory fixtures.
@@ -412,6 +431,11 @@ pub enum TenantStatus {
     #[default]
     Active,
     Disabled,
+    /// Temporary block (billing/holds): rows kept, login denied.
+    Suspended,
+    /// Retention window before purge: rows kept, login denied, purge only after
+    /// the window (`tenant_lifecycle::can_purge`).
+    PendingDeletion,
 }
 
 impl TenantStatus {
@@ -419,6 +443,8 @@ impl TenantStatus {
         match self {
             Self::Active => "active",
             Self::Disabled => "disabled",
+            Self::Suspended => "suspended",
+            Self::PendingDeletion => "pending_deletion",
         }
     }
 
@@ -426,9 +452,62 @@ impl TenantStatus {
         match raw {
             "active" => Some(Self::Active),
             "disabled" => Some(Self::Disabled),
+            "suspended" => Some(Self::Suspended),
+            "pending_deletion" => Some(Self::PendingDeletion),
             _ => None,
         }
     }
+}
+
+/// Lifecycle state of an installed tenant-product instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TenantProductStatus {
+    #[default]
+    Active,
+    Disabled,
+    Uninstalled,
+}
+
+impl TenantProductStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Disabled => "disabled",
+            Self::Uninstalled => "uninstalled",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "active" => Some(Self::Active),
+            "disabled" => Some(Self::Disabled),
+            "uninstalled" => Some(Self::Uninstalled),
+            _ => None,
+        }
+    }
+}
+
+/// Stable tenant product instance (`tenant_product_id`): the ownership key for
+/// product-scoped configuration, business data, jobs and events.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TenantProductInstance {
+    pub id: String,
+    pub tenant_id: String,
+    /// Product catalog (ProductEdition) id.
+    pub product_id: String,
+    #[serde(default)]
+    pub status: TenantProductStatus,
+    #[serde(default)]
+    pub assigned_at_unix_ms: i64,
+    #[serde(default)]
+    pub updated_at_unix_ms: i64,
+}
+
+/// Deterministic stable instance id for a `(tenant, product)` pair. Reinstalling
+/// a soft-uninstalled product reuses the same id and therefore its data/config.
+pub fn tenant_product_instance_id(tenant_id: &str, product_id: &str) -> String {
+    format!("{tenant_id}:{product_id}")
 }
 
 /// Durable tenant registry entry.
@@ -447,15 +526,19 @@ pub struct TenantRecord {
     pub updated_at: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DictTypeRecord {
     #[serde(default)]
     pub id: String,
     pub code: String,
     pub name: String,
+    #[serde(default)]
+    pub data_scope: RoleScope,
+    #[serde(default)]
+    pub tenant_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DictItemRecord {
     #[serde(default)]
     pub id: String,
@@ -465,9 +548,13 @@ pub struct DictItemRecord {
     pub label_i18n: BTreeMap<String, String>,
     pub value: String,
     pub sort: i32,
+    #[serde(default)]
+    pub data_scope: RoleScope,
+    #[serde(default)]
+    pub tenant_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LoginLogRecord {
     #[serde(default)]
     pub id: String,
@@ -477,6 +564,10 @@ pub struct LoginLogRecord {
     pub message: String,
     pub at_unix: u64,
     pub entry: Option<String>,
+    #[serde(default)]
+    pub data_scope: RoleScope,
+    #[serde(default)]
+    pub tenant_id: Option<String>,
 }
 
 pub type CatalogResult<T> = Result<T, String>;
@@ -526,12 +617,8 @@ pub trait RoleStore: Send + Sync {
     /// Maintenance grant for empty **deployment business** roles that already
     /// name a product (`menu_ids = '[]'`).
     ///
-    /// Fills only [`ProductMenuMode::Explicit`] ceilings via
-    /// [`crate::role_product::maintenance_menus_for_empty_deployment_role`].
+    /// Seeded deployment-role maintenance helpers.
     /// Skips `system` roles (owned by product sync), tenant roles, roles without
-    /// `product_id`, and All-mode products. Writes `menu_ids` only.
-    fn grant_all_enabled_menus_to_empty_roles(&self) -> CatalogFuture<'_, u64>;
-
     /// Union of the permission codes carried by the menu nodes granted to
     /// `role_ids` (active roles **of `tenant_id`** only). Role ids of another
     /// tenant are ignored (fail closed); no role row yields the wildcard.
@@ -609,11 +696,33 @@ pub trait TenantStore: Send + Sync {
 
     fn save_tenant(&self, tenant: TenantRecord) -> CatalogFuture<'_, ()>;
 
+    /// Active product catalog ids assigned to the tenant.
     fn list_tenant_products(&self, tenant_id: String) -> CatalogFuture<'_, Vec<String>>;
 
+    /// Active `(tenant_id, product_id)` assignments across all tenants.
     fn list_all_tenant_products(&self) -> CatalogFuture<'_, Vec<(String, String)>>;
 
-    /// Atomically save `tenant` and replace its product assignments.
+    /// Every product instance of the tenant (including disabled/uninstalled).
+    fn list_tenant_product_instances(
+        &self,
+        tenant_id: String,
+    ) -> CatalogFuture<'_, Vec<TenantProductInstance>>;
+
+    /// Instance of a `(tenant, product)` pair regardless of lifecycle status.
+    fn get_tenant_product_instance(
+        &self,
+        tenant_id: String,
+        product_id: String,
+    ) -> CatalogFuture<'_, Option<TenantProductInstance>>;
+
+    fn get_tenant_product_instance_by_id(
+        &self,
+        id: String,
+    ) -> CatalogFuture<'_, Option<TenantProductInstance>>;
+
+    /// Atomically save `tenant` and reconcile its product instances. Existing
+    /// rows keep their stable id; removed products become `uninstalled` and
+    /// re-assignment reactivates the same instance.
     ///
     /// Session invalidation after the change is the caller's
     /// [`crate::EntitlementSync`] concern: the rows written here carry no
@@ -626,12 +735,23 @@ pub trait TenantStore: Send + Sync {
 
     fn delete_tenant(&self, id: String) -> CatalogFuture<'_, ()>;
 
+    /// Entitlement snapshots of every product instance the tenant ever had.
+    ///
+    /// Default empty: stores that do not persist entitlements simply archive
+    /// none, and the caller reports the count instead of guessing.
+    fn list_entitlements_for_tenant(
+        &self,
+        _tenant_id: String,
+    ) -> CatalogFuture<'_, Vec<crate::entitlement::EntitlementSnapshot>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// One transaction: tenant row + product assignments + root department +
     /// (optionally) the first tenant membership, which starts with no role id —
-    /// the tenant administrator is a product-derived system role.
+    /// the tenant administrator is the built-in Owner role.
     ///
     /// Provisioning issues **no** role template rows: a tenant's roles come from
-    /// the product system-role sync and from in-product business roles.
+    /// in-product business roles and the built-in Owner role.
     fn provision_tenant(
         &self,
         tenant: TenantRecord,
@@ -706,21 +826,19 @@ pub trait LoginLogStore: Send + Sync {
         query: Option<String>,
         offset: u64,
         limit: u64,
-        tenant_user_ids: Option<Vec<String>>,
+        scope: Option<(RoleScope, Option<String>)>,
     ) -> CatalogFuture<'_, (Vec<LoginLogRecord>, u64)> {
         Box::pin(async move {
             let all = self.list_login_logs().await?;
-            let tenant_set = tenant_user_ids
-                .map(|ids| ids.into_iter().collect::<std::collections::HashSet<_>>());
             let filtered: Vec<LoginLogRecord> = all
                 .into_iter()
-                .filter(|l| match &tenant_set {
+                .filter(|l| match &scope {
                     None => true,
-                    Some(set) => l
-                        .user_id
-                        .as_ref()
-                        .map(|id| set.contains(id))
-                        .unwrap_or(false),
+                    Some((RoleScope::Deployment, _)) => l.data_scope == RoleScope::Deployment,
+                    Some((RoleScope::Tenant, tenant)) => {
+                        l.data_scope == RoleScope::Tenant
+                            && l.tenant_id.as_deref() == tenant.as_deref()
+                    }
                 })
                 .filter(|l| match &query {
                     Some(q) if !q.trim().is_empty() => {
@@ -781,7 +899,7 @@ struct Inner {
     menus: HashMap<String, MenuRecord>,
     depts: HashMap<String, DeptRecord>,
     tenants: HashMap<String, TenantRecord>,
-    tenant_products: Vec<(String, String)>,
+    tenant_product_instances: Vec<TenantProductInstance>,
     dict_types: HashMap<String, DictTypeRecord>,
     dict_items: HashMap<String, DictItemRecord>,
     login_logs: Vec<LoginLogRecord>,

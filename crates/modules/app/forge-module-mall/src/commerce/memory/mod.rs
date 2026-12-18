@@ -56,7 +56,7 @@ struct State {
 
 #[derive(Clone, Default)]
 pub struct MemoryCommerceStore {
-    state: Arc<Mutex<State>>,
+    states: Arc<Mutex<BTreeMap<String, Arc<Mutex<State>>>>>,
 }
 
 impl MemoryCommerceStore {
@@ -68,9 +68,24 @@ impl MemoryCommerceStore {
         Arc::new(Self::new())
     }
 
+    /// Per-TenantProduct state partition. Context-free legacy callers (unit
+    /// tests/scaffolding) share the unscoped partition; product-scoped requests
+    /// never see another instance's rows.
+    fn scope_state(&self) -> Arc<Mutex<State>> {
+        let key = forge_kernel::core::current_tenant_product_id()
+            .unwrap_or_else(|| "__unscoped__".to_string());
+        let mut states = self.states.lock().expect("commerce scopes");
+        states
+            .entry(key)
+            .or_insert_with(|| Arc::new(Mutex::new(State::default())))
+            .clone()
+    }
+
     /// Staged outbox events (memory twin of `forge_outbox`), for tests.
     pub fn outbox_events(&self) -> Vec<forge_contracts::events::EventEnvelope> {
-        self.state.lock().expect("commerce").outbox.clone()
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
+        state.outbox.clone()
     }
 }
 
@@ -1768,7 +1783,8 @@ mod tests {
             .unwrap();
         store.sign_in("t1", "a").await.unwrap();
         {
-            let mut state = store.state.lock().unwrap();
+            let state_handle = store.scope_state();
+            let mut state = state_handle.lock().unwrap();
             state
                 .member_accounts
                 .get_mut(&("t1".to_string(), "a".to_string()))
@@ -1823,7 +1839,8 @@ mod tests {
             .unwrap();
         store.sign_in("t1", "b").await.unwrap();
         {
-            let mut state = store.state.lock().unwrap();
+            let state_handle = store.scope_state();
+            let mut state = state_handle.lock().unwrap();
             state
                 .member_accounts
                 .get_mut(&("t1".to_string(), "b".to_string()))

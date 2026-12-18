@@ -337,17 +337,18 @@ mod tests {
 
     #[test]
     fn ttl_is_at_least_one_second() {
-        let mut s = SessionRecord {
-            session_id: "s".into(),
-            user_id: "u".into(),
-            permissions: vec![],
-            perm_version: 1,
-            entry_id: None,
-            created_at_unix: 0,
-            expires_at_unix: Some(0),
-            tenant: crate::session::TenantBinding::single_default(),
-            product_id: None,
-        };
+        let mut s = SessionRecord::build(
+            "s",
+            "u",
+            vec![],
+            1,
+            None,
+            0,
+            Some(0),
+            crate::session::TenantBinding::single_default(),
+            None,
+        )
+        .unwrap();
         assert_eq!(ttl_for(&s), Some(1));
         s.expires_at_unix = None;
         assert_eq!(ttl_for(&s), None);

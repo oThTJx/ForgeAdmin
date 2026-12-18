@@ -82,10 +82,14 @@ const MENU_SEED_SOURCES = [
   { path: "crates/modules/platform/forge-module-task/src/lib.rs" },
   { path: "crates/modules/platform/forge-module-storage/src/lib.rs" },
   { path: "crates/modules/platform/forge-module-messaging/src/lib.rs" },
-  { path: "crates/modules/app/forge-module-crm/src/lib.rs", feature: "crm" },
-  { path: "crates/modules/platform/forge-module-integrations/src/lib.rs" },
   {
-    path: "crates/modules/platform/forge-module-payment/src/lib.rs",
+    path: "crates/modules/hosted/forge-module-messaging-business/src/lib.rs",
+    feature: "module-messaging-business",
+  },
+  { path: "crates/modules/app/forge-module-crm/src/lib.rs", feature: "crm" },
+  { path: "crates/modules/hosted/forge-module-integrations/src/lib.rs" },
+  {
+    path: "crates/modules/hosted/forge-module-payment/src/lib.rs",
     feature: "module-payment",
   },
   {
@@ -100,7 +104,7 @@ const MENU_SEED_SOURCES = [
   },
   { path: "crates/modules/platform/forge-module-member/src/lib.rs", feature: "member" },
   {
-    path: "crates/modules/platform/forge-module-ai/src/catalog.rs",
+    path: "crates/modules/hosted/forge-module-ai/src/catalog.rs",
     feature: "module-ai",
   },
   { path: "crates/modules/platform/forge-module-settings/src/lib.rs" },
@@ -134,6 +138,7 @@ const PAGE_OPENAPI_PREFIXES = {
   "system.dicts": ["/admin/dict-types", "/admin/dict-items"],
   "system.products": ["/admin/product-catalog"],
   "settings.general": ["/admin/settings"],
+  "settings.deployment": ["/admin/settings"],
   "monitor.audit": ["/admin/audit"],
   "monitor.login_logs": ["/admin/login-logs"],
   "monitor.sessions": ["/admin/sessions"],
@@ -145,6 +150,8 @@ const PAGE_OPENAPI_PREFIXES = {
   "ops.messaging.deliveries": ["/admin/messaging/deliveries"],
   "ops.messaging.suppressions": ["/admin/messaging/suppressions"],
   "ops.messaging.templates": ["/admin/messaging/templates"],
+  "ops.messaging.business": ["/admin/messaging-business"],
+  "system.infra.messaging_business": ["/admin/messaging-business"],
   "ops.assistant": [
     "/admin/assistant/conversations/{conversation_id}/turns",
     "/admin/assistant/conversations/{conversation_id}",

@@ -127,6 +127,7 @@ mod tests {
                 principal: &principal,
                 payload: json!({ "older_than_secs": 0 }),
                 tenant: forge_contracts::capability::TenantScope::Global,
+                tenant_product_id: None,
             })
             .await
             .unwrap();

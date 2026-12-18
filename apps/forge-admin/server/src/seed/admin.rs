@@ -1,4 +1,4 @@
-use crate::seed::seed_admin;
+use crate::seed::{seed_admin, BootstrapAccounts};
 use forge_auth::{PasswordHasher, UserDirectory};
 use forge_module_messaging::InboxStore;
 use forge_module_system::SharedCatalog;
@@ -11,6 +11,7 @@ pub struct AdminSeeder {
     pub catalog: SharedCatalog,
     pub hasher: Arc<dyn PasswordHasher>,
     pub inbox: Option<Arc<dyn InboxStore>>,
+    pub bootstrap: BootstrapAccounts,
 }
 
 impl Seeder for AdminSeeder {
@@ -19,9 +20,8 @@ impl Seeder for AdminSeeder {
     }
 
     fn version(&self) -> u64 {
-        // v2: RBAC v2 seed marks (`data_scope` attrs, tenant root department,
-        // `root-tenant-b` sample) + idempotent repairs of v1 rows.
-        2
+        // v4: W2 deployment role templates (Task 25b).
+        4
     }
 
     fn order(&self) -> i32 {
@@ -29,7 +29,7 @@ impl Seeder for AdminSeeder {
     }
 
     fn checksum(&self) -> &str {
-        "v2-admin-rbac-v2-marks"
+        "v4-deploy-role-templates"
     }
 
     fn run<'a>(&'a self, _ctx: &'a SeedContext) -> SeedFuture<'a, SeedReport> {
@@ -40,6 +40,7 @@ impl Seeder for AdminSeeder {
                 self.hasher.as_ref(),
                 &self.password,
                 self.inbox.as_deref(),
+                &self.bootstrap,
             )
             .await
             .map_err(|e| forge_seed::SeedError::RunFailed {

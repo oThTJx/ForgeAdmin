@@ -11,55 +11,76 @@ pub(crate) async fn list_users(
     let access = actor_access(&user, &scope)?;
     let page = crate::paging::parse(&params, LIST_PAGE)
         .map_err(|error| WebError::BadRequest(error.to_string()))?;
-    // Memberships of the visible scope: the tenant's rows for a tenant actor, the
-    // deployment-wide set for a Global platform operator.
-    let memberships = match access_filter(access.as_ref()) {
+    // Directory memberships by shell: tenant rows for a tenant actor / selected
+    // tenant context; deployment rows for the control shell (`TenantAccess::All`).
+    let mut memberships = match access_filter(access.as_ref()) {
         Some(tenant) => catalog
             .list_memberships_for_tenant(tenant.to_string())
             .await
             .map_err(WebError::Internal)?,
         None => catalog
-            .list_all_memberships()
+            .list_platform_memberships()
             .await
             .map_err(WebError::Internal)?,
     };
-    let (list, total) = match access_filter(access.as_ref()) {
-        // Isolate **before** paging: slicing first and filtering afterwards would
-        // report a deployment-wide `total` and shift the page window per tenant.
-        Some(_) => {
-            let member_ids: std::collections::BTreeSet<String> = memberships
-                .iter()
-                .filter(|m| m.status == MembershipStatus::Active)
-                .map(|m| m.user_id.clone())
-                .collect();
-            let needle = page.q.as_ref().map(|q| q.to_lowercase());
-            let mut all: Vec<_> = users
+    // Data scope narrows the directory without changing the shell: platform
+    // admins and accounts without scope attrs stay unrestricted, while an
+    // explicit `self`/`dept` scope limits rows to the actor and named depts.
+    if !user.user.is_super_admin {
+        let mut scope = crate::data_authz::scope_from_attrs(&user.user.attrs);
+        if scope.scope == crate::role_model::DataScope::DeptAndSub {
+            let depts = catalog.list_depts().await.map_err(WebError::Internal)?;
+            scope.dept_ids = crate::data_authz::expand_dept_subtree(&scope.dept_ids, &depts);
+        }
+        if scope.scope != crate::role_model::DataScope::All {
+            memberships.retain(|row| {
+                crate::data_authz::membership_visible(&scope, &user.user.id, row)
+            });
+        }
+    }
+    // Isolate **before** paging so `total` and the slice describe the shell's
+    // directory — never a deployment-wide user table mixed with tenant rows.
+    // The control shell reads across tenants: every live account is in scope.
+    // A tenant shell (or a selected tenant context) narrows to that tenant's
+    // active memberships before paging.
+    let member_ids: std::collections::BTreeSet<String> =
+        if access_filter(access.as_ref()).is_none() {
+            users
                 .list()
                 .await
                 .map_err(WebError::from)?
                 .into_iter()
-                .filter(|u| member_ids.contains(&u.id))
-                .filter(|u| {
-                    needle
-                        .as_ref()
-                        .map(|n| u.username.to_lowercase().contains(n))
-                        .unwrap_or(true)
-                })
-                .collect();
-            all.sort_by(|a, b| a.username.cmp(&b.username));
-            let total = all.len() as u64;
-            let list = all
-                .into_iter()
-                .skip(page.start as usize)
-                .take(page.limit as usize)
-                .collect();
-            (list, total)
-        }
-        None => users
-            .list_page(page.q.clone(), page.start, page.limit)
-            .await
-            .map_err(WebError::from)?,
-    };
+                .filter(|account| !account.deleted)
+                .map(|account| account.id)
+                .collect()
+        } else {
+            memberships
+                .iter()
+                .filter(|m| m.status == MembershipStatus::Active)
+                .map(|m| m.user_id.clone())
+                .collect()
+        };
+    let needle = page.q.as_ref().map(|q| q.to_lowercase());
+    let mut all: Vec<_> = users
+        .list()
+        .await
+        .map_err(WebError::from)?
+        .into_iter()
+        .filter(|u| member_ids.contains(&u.id))
+        .filter(|u| {
+            needle
+                .as_ref()
+                .map(|n| u.username.to_lowercase().contains(n))
+                .unwrap_or(true)
+        })
+        .collect();
+    all.sort_by(|a, b| a.username.cmp(&b.username));
+    let total = all.len() as u64;
+    let list: Vec<_> = all
+        .into_iter()
+        .skip(page.start as usize)
+        .take(page.limit as usize)
+        .collect();
     // One membership read for the whole page instead of a per-user lookup.
     let by_user: BTreeMap<String, UserTenantMembership> =
         memberships
@@ -70,7 +91,7 @@ pub(crate) async fn list_users(
             });
     let mut data = Vec::with_capacity(list.len());
     for u in &list {
-        data.push(public_user(u, by_user.get(&u.id)));
+        data.push(masked_user(&user, public_user(u, by_user.get(&u.id))));
     }
     Ok(Json(json!({ "data": data, "total": total })))
 }
@@ -94,6 +115,13 @@ pub(crate) async fn create_user(
     if platform && requested_tenant.is_some() {
         return Err(WebError::BadRequest(
             "platform_admin_membership_exclusive".into(),
+        ));
+    }
+    // Control shell creates deployment principals (invite / super-admin paths),
+    // never tenant members — tenant-shell create keeps the existing path.
+    if crate::tenant::is_platform_domain_actor(&user) && !platform {
+        return Err(WebError::BadRequest(
+            "control_shell_tenant_create_forbidden".into(),
         ));
     }
     let tenant = if platform {
@@ -148,7 +176,7 @@ pub(crate) async fn create_user(
     // A role set may grant permissions the actor holds but a data scope wider
     // than the actor's own — role assignment must not become a scope escalation.
     crate::validate_scope_escalation(
-        &user.user.permissions,
+        user.permission_codes(),
         &user.user.attrs,
         scope.data_scope,
         &scope.dept_ids,
@@ -157,7 +185,7 @@ pub(crate) async fn create_user(
     let changing_tenant = requested_tenant.is_some();
     crate::validate_user_mutation(crate::UserMutationCheck {
         actor_id: &user.user.id,
-        actor_permissions: &user.user.permissions,
+        actor_permissions: user.permission_codes(),
         target_id: "", // create: never self
         changing_roles: !role_ids.is_empty(),
         changing_status: input.status.is_some(),
@@ -179,6 +207,17 @@ pub(crate) async fn create_user(
         }
     }
     validate_dept_tenant(tenant.as_deref(), &*catalog, dept_id.as_deref()).await?;
+    if let Some(email) = input.email.as_deref() {
+        let normalized = email.trim().to_lowercase();
+        if normalized.is_empty() {
+            attrs.remove("email");
+        } else {
+            if !normalized.contains('@') {
+                return Err(WebError::BadRequest("invalid_email".into()));
+            }
+            attrs.insert("email", normalized);
+        }
+    }
     sync_dept_scope(&mut attrs, &*catalog, dept_id.as_deref()).await?;
     write_scope_attrs(&mut attrs, &scope);
     let account = UserAccount {
@@ -214,6 +253,20 @@ pub(crate) async fn create_user(
             )
             .await?,
         ),
+        // Platform principal: always stamp a deployment membership so the
+        // control-shell directory (list_platform_memberships) can see them.
+        None if platform => Some(
+            write_user_membership(
+                catalog.as_ref(),
+                &id,
+                RoleScope::Deployment,
+                None,
+                role_ids,
+                dept_id,
+                permissions,
+            )
+            .await?,
+        ),
         None => None,
     };
     let welcome = welcome_notify(&id, &account.locale);
@@ -231,7 +284,7 @@ pub(crate) async fn create_user(
         Some(data.clone()),
     )
     .await?;
-    Ok(Json(json!({ "data": data })))
+    Ok(Json(json!({ "data": masked_user(&user, data) })))
 }
 
 pub(crate) async fn update_user(
@@ -255,8 +308,13 @@ pub(crate) async fn update_user(
     // (404), so probing cannot even confirm the account exists — and the
     // bootstrap-account guard below never hints at it either.
     let access = actor_access(&user, &scope)?;
-    if !user_visible_in_access(catalog.as_ref(), access.as_ref(), &account).await? {
+    if !user_visible_in_access(catalog.as_ref(), access.as_ref(), &account, None).await? {
         return Err(WebError::NotFound);
+    }
+    // Design §5.1: only a super-admin may edit / re-role / demote another
+    // super-admin (roles, status, flag, profile).
+    if account.is_super_admin && !crate::tenant::is_super_admin_actor(&user) {
+        return Err(WebError::Forbidden("platform_admin_required".into()));
     }
     let existing_memberships = catalog
         .list_memberships_for_user(id.clone())
@@ -270,12 +328,16 @@ pub(crate) async fn update_user(
                 .find(|m| m.status == MembershipStatus::Active)
                 .and_then(|m| m.tenant_id.clone())
         });
+    // Control / deployment principals have no tenant_id: load the platform row.
     let before_membership = match home_tenant.as_deref() {
         Some(tenant) => catalog
             .get_membership(id.clone(), tenant.to_string())
             .await
             .map_err(WebError::Internal)?,
-        None => None,
+        None => catalog
+            .get_platform_membership(id.clone())
+            .await
+            .map_err(WebError::Internal)?,
     };
     let before = public_user(&account, before_membership.as_ref());
     // The bootstrap administrator is frozen: its identity, status, role set,
@@ -312,18 +374,32 @@ pub(crate) async fn update_user(
     if set_platform == Some(true) && !crate::tenant::is_super_admin_actor(&user) {
         return Err(WebError::Forbidden("platform_admin_required".into()));
     }
+    // Design §5.1: demotion is a super-admin-only action (same as promotion).
+    if set_platform == Some(false)
+        && account.is_super_admin
+        && !crate::tenant::is_super_admin_actor(&user)
+    {
+        return Err(WebError::Forbidden("platform_admin_required".into()));
+    }
     if set_platform == Some(true) && requested_tenant.is_some() {
         return Err(WebError::BadRequest(
             "platform_admin_membership_exclusive".into(),
         ));
     }
     let changing_tenant = scope.is_multi() && requested_tenant.is_some();
-    let target_tenant = if set_platform == Some(true) {
+    // Deployment directory / platform flag: never stamp a tenant membership.
+    let deployment_principal = account.is_super_admin
+        || set_platform == Some(true)
+        || matches!(access.as_ref(), Some(TenantAccess::All))
+        || existing_memberships.iter().any(|m| {
+            m.status == MembershipStatus::Active && m.scope == RoleScope::Deployment
+        });
+    let target_tenant = if deployment_principal {
         None
     } else if changing_tenant {
         resolve_write_tenant(&user, &scope, requested_tenant.as_deref())?
     } else {
-        // Single mode (and a platform operator editing without a tenant switch)
+        // Single mode (and a tenant-shell edit without a tenant switch)
         // resolves the tenant the same way a create does: `default` or the
         // actor's own, never "no tenant".
         match home_tenant.clone() {
@@ -363,6 +439,27 @@ pub(crate) async fn update_user(
     });
     let re_enabling =
         next_status == Some(UserStatus::Active) && previous_status == UserStatus::Disabled;
+    if let Some(before_row) = before_membership.as_ref() {
+        let owner_tenant = before_row
+            .tenant_id
+            .clone()
+            .or_else(|| target_tenant.clone());
+        if let Some(owner_tenant) = owner_tenant.as_deref() {
+            let was_owner = before_row.status == MembershipStatus::Active
+                && membership_holds_owner_role(owner_tenant, &before_row.role_ids);
+            let removes_owner = next_status == Some(UserStatus::Disabled)
+                || set_platform == Some(true)
+                || (input.role_ids.as_ref().is_some_and(|roles| {
+                    !membership_holds_owner_role(owner_tenant, roles)
+                }))
+                || (changing_tenant
+                    && before_row.tenant_id.as_deref() != target_tenant.as_deref());
+            if was_owner && removes_owner {
+                ensure_last_owner_remains(catalog.as_ref(), users.as_ref(), owner_tenant, &id)
+                    .await?;
+            }
+        }
+    }
     let materialize_roles = input
         .role_ids
         .clone()
@@ -388,7 +485,7 @@ pub(crate) async fn update_user(
         .map_err(WebError::Internal)?;
         // The roles may grant a data scope wider than the actor's own.
         crate::validate_scope_escalation(
-            &user.user.permissions,
+            user.permission_codes(),
             &user.user.attrs,
             scope.data_scope,
             &scope.dept_ids,
@@ -399,7 +496,7 @@ pub(crate) async fn update_user(
     }
     crate::validate_user_mutation(crate::UserMutationCheck {
         actor_id: &user.user.id,
-        actor_permissions: &user.user.permissions,
+        actor_permissions: user.permission_codes(),
         target_id: &id,
         changing_roles,
         changing_status,
@@ -408,12 +505,13 @@ pub(crate) async fn update_user(
     })
     .map_err(WebError::Forbidden)?;
 
-    // Guard the deployment's last super administrator: disabling the account
-    // would lock everyone out. The `is_super_admin` flag is the only source of
-    // platform authority, the guard is deployment-wide (R12), and it is skipped
-    // outright for a target without the flag — the common case, and one that
-    // must not pay for a full super-admin scan.
-    if input.status.as_deref() == Some("disabled") && account.is_super_admin {
+    // Guard the deployment's last super administrator (design §5.1 / R12):
+    // disable or demote would lock everyone out. The flag is the only source of
+    // platform authority; skip the scan when the target is not a super.
+    let demoting_super = set_platform == Some(false) && account.is_super_admin;
+    if account.is_super_admin
+        && (input.status.as_deref() == Some("disabled") || demoting_super)
+    {
         let supers = crate::authz_sync::super_admin_ids(&*users)
             .await
             .map_err(WebError::Internal)?;
@@ -502,7 +600,23 @@ pub(crate) async fn update_user(
         for (k, v) in preserved {
             attrs.insert(k, v);
         }
+        if input.email.is_none() {
+            if let Some(email) = account.attrs.get("email") {
+                attrs.insert("email", email.to_string());
+            }
+        }
         account.attrs = attrs;
+    }
+    if let Some(email) = input.email.as_deref() {
+        let normalized = email.trim().to_lowercase();
+        if normalized.is_empty() {
+            account.attrs.remove("email");
+        } else {
+            if !normalized.contains('@') {
+                return Err(WebError::BadRequest("invalid_email".into()));
+            }
+            account.attrs.insert("email", normalized);
+        }
     }
     if let Some(flag) = set_platform {
         if flag != account.is_super_admin {
@@ -524,9 +638,27 @@ pub(crate) async fn update_user(
     // Dept may change independently of attrs; keep both denormalized keys fresh.
     sync_dept_scope(&mut account.attrs, &*catalog, dept_id.as_deref()).await?;
     users.save(account.clone()).await.map_err(WebError::from)?;
-    let membership = if account.is_super_admin {
-        clear_user_memberships(catalog.as_ref(), &id).await?;
-        None
+    let membership = if account.is_super_admin || deployment_principal {
+        // Promoting / repairing a platform principal: drop any tenant rows,
+        // then upsert the deployment membership (roles may change).
+        let had_tenant = existing_memberships
+            .iter()
+            .any(|m| m.status == MembershipStatus::Active && m.tenant_id.is_some());
+        if had_tenant {
+            clear_user_memberships(catalog.as_ref(), &id).await?;
+        }
+        Some(
+            write_user_membership(
+                catalog.as_ref(),
+                &id,
+                RoleScope::Deployment,
+                None,
+                role_ids,
+                dept_id,
+                account.permissions.clone(),
+            )
+            .await?,
+        )
     } else if let Some(tenant) = &target_tenant {
         if changing_tenant {
             clear_user_memberships(catalog.as_ref(), &id).await?;
@@ -560,7 +692,7 @@ pub(crate) async fn update_user(
         Some(after.clone()),
     )
     .await?;
-    Ok(Json(json!({ "data": after })))
+    Ok(Json(json!({ "data": masked_user(&user, after) })))
 }
 
 pub(crate) async fn delete_user(
@@ -582,7 +714,7 @@ pub(crate) async fn delete_user(
     // target is simply missing (404) and must not be distinguishable from an
     // unknown id.
     let access = actor_access(&user, &scope)?;
-    if !user_visible_in_access(catalog.as_ref(), access.as_ref(), &account).await? {
+    if !user_visible_in_access(catalog.as_ref(), access.as_ref(), &account, None).await? {
         return Err(WebError::NotFound);
     }
     if id == user.user.id {
@@ -590,6 +722,24 @@ pub(crate) async fn delete_user(
     }
     if crate::is_builtin_user(&id) {
         return Err(WebError::Forbidden("builtin_user_protected".into()));
+    }
+    // Design §5.1: non-super may not delete a super-admin account.
+    if account.is_super_admin && !crate::tenant::is_super_admin_actor(&user) {
+        return Err(WebError::Forbidden("platform_admin_required".into()));
+    }
+    for membership in catalog
+        .list_memberships_for_user(id.clone())
+        .await
+        .map_err(WebError::Internal)?
+    {
+        if let Some(tenant_id) = membership.tenant_id.as_deref() {
+            if membership.status == MembershipStatus::Active
+                && membership_holds_owner_role(tenant_id, &membership.role_ids)
+            {
+                ensure_last_owner_remains(catalog.as_ref(), users.as_ref(), tenant_id, &id)
+                    .await?;
+            }
+        }
     }
     // Deployment-wide (R12), and only scanned when the target holds the flag.
     if account.is_super_admin {

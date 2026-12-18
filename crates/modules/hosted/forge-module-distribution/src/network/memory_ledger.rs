@@ -3,9 +3,10 @@ use super::*;
 #[async_trait]
 impl CommissionLedger for MemoryMemberDistribution {
     async fn release_due(&self, now_unix_ms: u64) -> Result<usize, ApiError> {
-        let mut commissions = self.commissions.lock().expect("commissions");
-        let mut accounts = self.accounts.lock().expect("accounts");
-        let mut ledger = self.ledger.lock().expect("ledger");
+        let scoped = self.scoped();
+        let mut commissions = scoped.commissions.lock().expect("commissions");
+        let mut accounts = scoped.accounts.lock().expect("accounts");
+        let mut ledger = scoped.ledger.lock().expect("ledger");
         let now = now_ms();
         let mut released = 0;
         for commission in commissions.iter_mut().filter(|row| {
@@ -49,9 +50,8 @@ impl CommissionLedger for MemoryMemberDistribution {
         &self,
         filter: CommissionFilter,
     ) -> Result<Vec<CommissionRecord>, ApiError> {
-        let mut rows: Vec<CommissionRecord> = self
-            .commissions
-            .lock()
+        let scoped = self.scoped();
+        let mut rows: Vec<CommissionRecord> = scoped.commissions.lock()
             .expect("commissions")
             .iter()
             .filter(|row| {
@@ -103,9 +103,8 @@ impl CommissionLedger for MemoryMemberDistribution {
         tenant_id: &str,
         member_id: &str,
     ) -> Result<Vec<DistributionLedgerEntry>, ApiError> {
-        let mut rows: Vec<DistributionLedgerEntry> = self
-            .ledger
-            .lock()
+        let scoped = self.scoped();
+        let mut rows: Vec<DistributionLedgerEntry> = scoped.ledger.lock()
             .expect("ledger")
             .iter()
             .filter(|row| row.tenant_id == tenant_id && row.member_id == member_id)

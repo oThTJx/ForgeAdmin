@@ -5,7 +5,8 @@ use super::*;
 #[async_trait]
 impl MembershipStore for MemoryCommerceStore {
     async fn list_member_levels(&self) -> CommerceResult<Vec<MemberLevel>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<MemberLevel> = state.member_levels.values().cloned().collect();
         rows.sort_by(|a, b| {
             a.min_growth
@@ -28,7 +29,8 @@ impl MembershipStore for MemoryCommerceStore {
             return Err(CommerceError::Invalid("invalid level status".into()));
         }
         let now = now_ms();
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         if state.member_levels.values().any(|other| {
             other.id != level.id && other.name == level.name && other.tenant_id == level.tenant_id
         }) {
@@ -51,7 +53,8 @@ impl MembershipStore for MemoryCommerceStore {
         tenant_id: &str,
         member_id: &str,
     ) -> CommerceResult<MemberAccountView> {
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let key = (tenant_id.to_string(), member_id.to_string());
         let growth = state
             .member_accounts
@@ -81,7 +84,8 @@ impl MembershipStore for MemoryCommerceStore {
         &self,
         tenant_id: Option<&str>,
     ) -> CommerceResult<Vec<MemberAccountView>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<MemberAccountView> = state
             .member_accounts
             .values()
@@ -103,7 +107,8 @@ impl MembershipStore for MemoryCommerceStore {
         tenant_id: &str,
         member_id: &str,
     ) -> CommerceResult<Vec<MemberLedgerEntry>> {
-        let state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let state = state_handle.lock().expect("commerce");
         let mut rows: Vec<MemberLedgerEntry> = state
             .member_ledger
             .iter()
@@ -116,7 +121,8 @@ impl MembershipStore for MemoryCommerceStore {
     async fn sign_in(&self, tenant_id: &str, member_id: &str) -> CommerceResult<SigninResult> {
         let now = now_ms();
         let today = day_key(now);
-        let mut state = self.state.lock().expect("commerce");
+        let state_handle = self.scope_state();
+        let mut state = state_handle.lock().expect("commerce");
         let key = (tenant_id.to_string(), member_id.to_string(), today);
         if state.signins.contains_key(&key) {
             return Err(CommerceError::Conflict("already signed in today".into()));

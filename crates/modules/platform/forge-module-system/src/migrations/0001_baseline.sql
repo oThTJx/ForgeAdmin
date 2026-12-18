@@ -65,16 +65,24 @@ CREATE INDEX forge_api_keys_tenant_idx ON public.forge_api_keys USING btree (ten
 
 CREATE INDEX forge_webauthn_user_idx ON public.forge_webauthn_credentials USING btree (user_id);
 
-CREATE TABLE public.forge_tenant_products (
+CREATE TABLE public.forge_tenant_product_instances (
+    id text NOT NULL,
     tenant_id text NOT NULL,
     product_id text NOT NULL,
-    assigned_at bigint NOT NULL DEFAULT 0,
-    CONSTRAINT forge_tenant_products_pkey PRIMARY KEY (tenant_id, product_id),
-    CONSTRAINT forge_tenant_products_tenant_nonempty CHECK (tenant_id <> ''),
-    CONSTRAINT forge_tenant_products_product_nonempty CHECK (product_id <> '')
+    status text DEFAULT 'active'::text NOT NULL,
+    assigned_at_unix_ms bigint DEFAULT 0 NOT NULL,
+    updated_at_unix_ms bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT forge_tenant_product_instances_pkey PRIMARY KEY (id),
+    CONSTRAINT forge_tenant_product_instances_tenant_nonempty CHECK (tenant_id <> ''),
+    CONSTRAINT forge_tenant_product_instances_product_nonempty CHECK (product_id <> ''),
+    CONSTRAINT forge_tenant_product_instances_status_check CHECK (
+        status = ANY (ARRAY['active'::text, 'disabled'::text, 'uninstalled'::text])
+    ),
+    CONSTRAINT forge_tenant_product_instances_tenant_product_key UNIQUE (tenant_id, product_id)
 );
 
-CREATE INDEX forge_tenant_products_tenant_idx ON public.forge_tenant_products USING btree (tenant_id);
+CREATE INDEX forge_tenant_product_instances_tenant_idx
+    ON public.forge_tenant_product_instances USING btree (tenant_id, status);
 
 CREATE TABLE public.forge_products (
     id text NOT NULL,
@@ -83,11 +91,9 @@ CREATE TABLE public.forge_products (
     icon text,
     sort integer NOT NULL DEFAULT 0,
     home_path text NOT NULL DEFAULT '',
-    menu_mode text NOT NULL DEFAULT 'all',
     created_at bigint NOT NULL DEFAULT 0,
     updated_at bigint NOT NULL DEFAULT 0,
-    CONSTRAINT forge_products_pkey PRIMARY KEY (id),
-    CONSTRAINT forge_products_menu_mode_check CHECK (menu_mode = ANY (ARRAY['all'::text, 'explicit'::text]))
+    CONSTRAINT forge_products_pkey PRIMARY KEY (id)
 );
 
 CREATE TABLE public.forge_product_apps (
@@ -126,11 +132,10 @@ INSERT INTO public.forge_product_catalog_version (id, version)
 VALUES (1, 1)
 ON CONFLICT (id) DO NOTHING;
 
-CREATE TABLE public.forge_product_menu_scope (
+CREATE TABLE public.forge_product_capability_menus (
     product_id text NOT NULL,
-    app_key text NOT NULL,
     menu_id text NOT NULL,
-    CONSTRAINT forge_product_menu_scope_pkey PRIMARY KEY (product_id, app_key, menu_id),
-    CONSTRAINT forge_product_menu_scope_product_id_fkey FOREIGN KEY (product_id)
+    CONSTRAINT forge_product_capability_menus_pkey PRIMARY KEY (product_id, menu_id),
+    CONSTRAINT forge_product_capability_menus_fk FOREIGN KEY (product_id)
         REFERENCES public.forge_products(id) ON DELETE CASCADE
 );

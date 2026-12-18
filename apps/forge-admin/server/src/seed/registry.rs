@@ -1,8 +1,8 @@
 //! Product named seeders assembled for host startup.
 
 use super::{
-    AdminSeeder, CrmSampleSeeder, MenusSeeder, ProductSeeder, TenantDefaultNameSeeder,
-    TenantHostSampleSeeder,
+    AdminSeeder, BootstrapAccounts, CrmSampleSeeder, MenusSeeder, ProductSeeder,
+    TenantDefaultNameSeeder, TenantHostSampleSeeder,
 };
 
 use forge_admin_runtime::MenuSeed;
@@ -25,6 +25,8 @@ pub struct ProductSeedInput {
     pub db: Arc<dyn Executor>,
     /// When false (default), skip CRM demo sample seeders.
     pub seed_samples: bool,
+    /// Bootstrap A/B identities (design §4.4).
+    pub bootstrap: BootstrapAccounts,
 }
 
 /// Stable product seed registry shared by `app` and integration tests.
@@ -54,16 +56,20 @@ pub fn product_seed_registry(input: ProductSeedInput) -> Result<SeedRegistry, Se
         catalog: input.catalog,
         hasher: input.hasher,
         inbox: input.inbox,
+        bootstrap: input.bootstrap,
     }))?;
     if seed_samples {
         registry.register(Arc::new(TenantHostSampleSeeder {
             password: sample_password,
             users: sample_users,
-            catalog: sample_catalog,
+            catalog: sample_catalog.clone(),
             hasher: sample_hasher,
         }))?;
         #[cfg(feature = "crm")]
-        registry.register(Arc::new(CrmSampleSeeder { db: input.db }))?;
+        registry.register(Arc::new(CrmSampleSeeder {
+            db: input.db,
+            catalog: sample_catalog,
+        }))?;
         #[cfg(not(feature = "crm"))]
         let _ = input.db;
     } else {

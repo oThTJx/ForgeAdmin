@@ -308,6 +308,7 @@ impl MessagingPolicy {
         let recipient = Recipient {
             kind,
             id: user_id.to_string(),
+            data_scope: forge_module_messaging_api::InboxDataScope::Tenant,
             tenant_id: tenant_id.to_string(),
         };
         if self

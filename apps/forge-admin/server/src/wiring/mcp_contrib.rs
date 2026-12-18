@@ -1,6 +1,6 @@
 //! Host-owned MCP operator menu + permission (feature `mcp-http`).
 
-use forge_admin_runtime::{i18n_map, MenuSeed};
+use forge_admin_runtime::{i18n_map, MenuSeed, MenuSurface};
 
 const OWNER: &str = "forge.host.mcp";
 pub const PERMISSION_VIEW: &str = "mcp.view";
@@ -15,6 +15,7 @@ pub fn append(menus: &mut Vec<MenuSeed>, permission_codes: &mut Vec<String>) {
     }
     menus.push(MenuSeed {
         id: "ops.mcp".into(),
+        surface: Some(MenuSurface::Control),
         parent_id: None,
         title: "MCP".into(),
         title_i18n: i18n_map("MCP", "MCP"),

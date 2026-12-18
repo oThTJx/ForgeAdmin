@@ -171,7 +171,6 @@ export const RESOURCE_OVERRIDES: ResourceOverrides = {
       },
       // Server-owned provenance and derivation flag: the dedicated page shows
       // them, a generic form never writes them.
-      product_id: { labelKey: "roles.product", hideInForm: true },
       system: { labelKey: "roles.systemBadge", hideInForm: true, format: "boolean" },
     },
   },

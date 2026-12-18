@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use forge_jobs::MemoryJobQueue;
-use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext};
+use forge_kernel::core::{ActorKind, IdempotencyKey, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
     campaign_email_payload, render_template, seed_templates, CampaignRecord, 
     DeliveryListFilter, MapRecipientDirectory, MemoryCampaignStore, MemoryIdempotencyStore,
@@ -111,7 +111,7 @@ fn ctx() -> ModuleContext {
             attrs: Default::default(),
             perm_version: 1,
         },
-        tenant: None,
+        tenant: Some(TenantId::new("default").expect("tenant")),
         trace_id: "templates".into(),
         actor: ActorKind::User,
     }

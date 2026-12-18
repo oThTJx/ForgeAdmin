@@ -1,6 +1,7 @@
 //! Shared helpers for host payment provider factories.
 
 use forge_module_integrations_api::{ProviderTrustKey, TrustKeyScope};
+use forge_module_integrations::ConnectionScope;
 use forge_module_payment_api::{NotificationContext, PaymentError};
 use std::sync::Arc;
 
@@ -13,11 +14,12 @@ pub(crate) fn now_unix() -> u64 {
 
 pub(crate) async fn secret(
     vault: &Arc<dyn forge_module_integrations::ConnectionStore>,
+    scope: &ConnectionScope,
     connection_id: &str,
     field: &str,
 ) -> Result<String, PaymentError> {
     vault
-        .secret_by_connection(connection_id, field)
+        .secret_by_connection(scope, connection_id, field)
         .await
         .map_err(|_| {
             PaymentError::PaymentConfigInvalid(format!(
@@ -35,11 +37,12 @@ pub(crate) async fn secret(
 #[cfg(feature = "payment-alipay")]
 pub(crate) async fn optional_secret(
     vault: &Arc<dyn forge_module_integrations::ConnectionStore>,
+    scope: &ConnectionScope,
     connection_id: &str,
     field: &str,
 ) -> Result<Option<String>, PaymentError> {
     vault
-        .secret_by_connection(connection_id, field)
+        .secret_by_connection(scope, connection_id, field)
         .await
         .map_err(|_| {
             PaymentError::PaymentConfigInvalid(format!(

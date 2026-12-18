@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use forge_kernel::core::{ActorKind, Identity, ModuleContext};
+use forge_kernel::core::{ActorKind, Identity, ModuleContext, TenantId};
 use forge_module_messaging::{
     DeliveryRecord, EmptyRecipientDirectory, FailEmailTransport, LogEmailTransport,
     MemoryCampaignStore, MemoryIdempotencyStore, MemoryInboxStore, MemoryRecipientSnapshotStore,
@@ -33,7 +33,7 @@ fn ctx() -> ModuleContext {
             attrs: Default::default(),
             perm_version: 1,
         },
-        tenant: None,
+        tenant: Some(TenantId::new("default").expect("valid tenant")),
         trace_id: "delivery-test".into(),
         actor: ActorKind::User,
     }

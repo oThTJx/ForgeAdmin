@@ -16,6 +16,9 @@ pub struct EventEnvelope {
     /// Tenant boundary of the event (ADR-031 §7). Required: business events
     /// carry `Tenant`, only platform events may use `Global`.
     pub tenant: TenantScope,
+    /// TenantProduct instance binding for product-scoped events.
+    #[serde(default)]
+    pub tenant_product_id: Option<String>,
     #[serde(default)]
     pub actor: Option<String>,
     #[serde(default)]
@@ -28,12 +31,19 @@ pub struct EventEnvelope {
 
 impl EventEnvelope {
     pub fn new(tenant: TenantScope, name: impl Into<String>, payload: Value) -> Self {
+        let tenant_product_id = match &tenant {
+            TenantScope::Tenant(id) => forge_kernel::core::current_tenant_product()
+                .filter(|scope| &scope.tenant_id == id)
+                .map(|scope| scope.tenant_product_id),
+            TenantScope::Global => None,
+        };
         Self {
             id: event_id(),
             name: name.into(),
             version: 1,
             occurred_at_ms: now_ms(),
             tenant,
+            tenant_product_id,
             actor: None,
             trace_context: BTreeMap::new(),
             payload,
@@ -43,6 +53,11 @@ impl EventEnvelope {
 
     pub fn version(mut self, version: u32) -> Self {
         self.version = version;
+        self
+    }
+
+    pub fn with_tenant_product_id(mut self, tenant_product_id: impl Into<String>) -> Self {
+        self.tenant_product_id = Some(tenant_product_id.into());
         self
     }
 
@@ -68,6 +83,7 @@ impl EventEnvelope {
             "version": self.version,
             "occurred_at_ms": self.occurred_at_ms,
             "tenant": self.tenant,
+            "tenant_product_id": self.tenant_product_id,
             "actor": self.actor,
             "trace_context": self.trace_context,
             "payload": self.payload,

@@ -8,6 +8,9 @@ use super::common::{protected, public_op};
 /// System plugin public + protected routes.
 pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
     let builder = super::session_products::document_product_session_routes(builder);
+    let builder = super::impersonation::document_impersonation_routes(builder);
+    let builder = super::approvals::document_approval_routes(builder);
+    let builder = super::scim::document_scim_routes(builder);
     builder
         .operation(
             Method::GET,
@@ -75,9 +78,25 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             .json_response("200", "LoginResponse"),
         )
         .operation(
+            Method::POST,
+            "/auth/activation/accept",
+            public_op(
+                "authActivationAccept",
+                "Accept an activation invitation and set the account password",
+                "auth",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
             Method::GET,
             "/auth/me",
             protected("authMe", "Current session user", "auth", "session")
+                .description(
+                    "Returns the session shell (`scope`: control | tenant_base | product), \
+                     `tenant_id`, `product_id` and, for a product shell, the stable \
+                     `tenant_product_id` instance id.",
+                )
                 .json_response("200", "RecordEnvelope"),
         )
         .operation(
@@ -308,6 +327,13 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             )
             .json_response("200", "OkEnvelope"),
         )
+        .operation(Method::POST, "/admin/tenants/{id}/export", protected(
+            "exportTenant",
+            "Export a single-tenant archive",
+            "system",
+            "system.tenant.access",
+        )
+        .json_response("200", "RecordEnvelope"))
         .operation(
             Method::GET,
             "/admin/users",
@@ -321,6 +347,29 @@ pub fn document_system_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             protected("createUser", "Create user", "system", "system.user.create")
                 .json_request("RecordEnvelope")
                 .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/users/invite",
+            protected(
+                "invitePlatformUser",
+                "Invite a platform user with deployment roles",
+                "system",
+                "platform.users.invite",
+            )
+            .json_request("RecordEnvelope")
+            .json_response("200", "RecordEnvelope"),
+        )
+        .operation(
+            Method::POST,
+            "/admin/users/{id}/resend-activation",
+            protected(
+                "resendUserActivation",
+                "Resend an activation invitation email",
+                "system",
+                "platform.users.invite",
+            )
+            .json_response("200", "OkEnvelope"),
         )
         .operation(
             Method::PUT,

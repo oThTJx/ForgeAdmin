@@ -91,6 +91,7 @@ fn input(msg: &str) -> TurnInput {
         authority: authority(),
         conversation_id: "c-recovery".into(),
         message: msg.into(),
+        tenant_product_id: None,
         page_context: None,
         system_prompt: "sys".into(),
         client_turn_id: None,

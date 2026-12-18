@@ -1,34 +1,12 @@
-# Seeds products on first boot and backfills newly shipped products on upgrade.
-# Afterwards the database is authoritative; ProductSeeder only inserts missing ids.
+# Seeds products on first boot (database is authoritative afterwards).
 version = 1
-
-[[product]]
-id = "platform.console"
-title = "平台管理"
-title_i18n = { zh-CN = "平台管理", en-US = "Platform" }
-apps = ["forge.app.platform"]
-home_path = "/dashboard"
-menu_mode = "all"
-sort = 0
-
-[[product]]
-id = "tenant.admin"
-title = "租户管理"
-title_i18n = { zh-CN = "租户管理", en-US = "Tenant admin" }
-apps = ["forge.app.platform"]
-home_path = "/system/users"
-menu_mode = "explicit"
-sort = 10
-[[product.menu_scope]]
-app_key = "forge.app.platform"
-menu_ids = ["system.users", "system.roles", "system.depts", "settings.general"]
 
 [[product]]
 id = "commerce.suite"
 title = "商城系统"
 title_i18n = { zh-CN = "商城系统", en-US = "Commerce" }
 apps = ["forge.app.mall", "forge.app.cms"]
-features = ["forge.module.distribution"]
+features = ["forge.module.distribution", "forge.module.payment", "forge.module.ai", "forge.module.integrations", "forge.module.messaging_business"]
+capability_menu_ids = ["biz.mall", "content.cms", "biz.distribution", "biz.payment", "ops.messaging.business", "ops.infra.mail", "ops.infra.sms", "ops.infra.storage", "ops.infra.channels", "ops.ai.connections"]
 home_path = "/biz/mall"
-menu_mode = "all"
 sort = 30

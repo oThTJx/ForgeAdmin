@@ -7,6 +7,7 @@ pub mod app;
 pub mod assistant_host;
 pub mod catalog;
 pub mod config;
+pub mod control_plane;
 pub mod database;
 pub(crate) mod embedded;
 pub mod events;

@@ -302,4 +302,37 @@ pub fn document_messaging_routes(builder: OpenApiBuilder) -> OpenApiBuilder {
             )
             .json_response("200", "OkEnvelope"),
         )
+        .operation(
+            Method::GET,
+            "/admin/messaging-business/config",
+            protected(
+                "listMessagingBusinessConfig",
+                "List business messaging channel configs",
+                "messaging_business",
+                "messaging.business.access",
+            )
+            .json_response("200", "ListEnvelope"),
+        )
+        .operation(
+            Method::PUT,
+            "/admin/messaging-business/config",
+            protected(
+                "upsertMessagingBusinessConfig",
+                "Upsert a business messaging channel config",
+                "messaging_business",
+                "messaging.business.manage",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
+        .operation(
+            Method::DELETE,
+            "/admin/messaging-business/config/{kind}/{provider_key}",
+            protected(
+                "deleteMessagingBusinessConfig",
+                "Delete a business messaging channel config",
+                "messaging_business",
+                "messaging.business.manage",
+            )
+            .json_response("200", "OkEnvelope"),
+        )
 }

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS forge_outbox (
     occurred_at_ms BIGINT NOT NULL,
     tenant_scope TEXT NOT NULL,
     tenant_id TEXT,
+    tenant_product_id TEXT,
     actor TEXT,
     trace_context JSONB NOT NULL DEFAULT '{}'::jsonb,
     payload JSONB NOT NULL,
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS forge_outbox (
     claim_expires_at TIMESTAMPTZ,
     CONSTRAINT forge_outbox_tenant_scope_check CHECK (
         (tenant_scope = 'tenant' AND tenant_id IS NOT NULL AND tenant_id <> '')
-        OR (tenant_scope = 'global' AND tenant_id IS NULL)
+        OR (tenant_scope = 'global' AND tenant_id IS NULL AND tenant_product_id IS NULL)
     )
 );
 CREATE INDEX IF NOT EXISTS forge_outbox_claim_idx
@@ -123,6 +124,7 @@ impl PgOutboxStore {
                 JsonValue,
                 JsonValue,
                 i32,
+                Option<String>,
             ),
         >(
             "WITH candidate AS (
@@ -143,7 +145,8 @@ impl PgOutboxStore {
              WHERE o.id = c.id
              RETURNING o.id, o.name, o.version, o.occurred_at_ms,
                        o.tenant_scope, o.tenant_id,
-                       o.actor, o.trace_context, o.payload, o.attempt",
+                       o.actor, o.trace_context, o.payload, o.attempt,
+                       o.tenant_product_id",
         )
         .bind(limit as i64)
         .bind(lease_secs as f64)
@@ -165,6 +168,7 @@ impl PgOutboxStore {
                     trace_context,
                     payload,
                     attempt,
+                    tenant_product_id,
                 )| {
                     let trace = serde_json::from_value(trace_context).unwrap_or_default();
                     Ok(EventEnvelope {
@@ -173,6 +177,7 @@ impl PgOutboxStore {
                         version: version as u32,
                         occurred_at_ms: occurred_at_ms as u64,
                         tenant: tenant_from_columns(&tenant_scope, tenant_id)?,
+                        tenant_product_id,
                         actor,
                         trace_context: trace,
                         payload,
@@ -227,9 +232,9 @@ pub async fn append_event_sqlx(
     let (tenant_scope, tenant_id) = tenant_columns(&event.tenant);
     sqlx::query(
         "INSERT INTO forge_outbox
-            (id, name, version, occurred_at_ms, tenant_scope, tenant_id,
+            (id, name, version, occurred_at_ms, tenant_scope, tenant_id, tenant_product_id,
              actor, trace_context, payload, attempt, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending')
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(&event.id)
@@ -238,6 +243,7 @@ pub async fn append_event_sqlx(
     .bind(event.occurred_at_ms as i64)
     .bind(tenant_scope)
     .bind(tenant_id)
+    .bind(&event.tenant_product_id)
     .bind(&event.actor)
     .bind(trace)
     .bind(&event.payload)
@@ -255,9 +261,9 @@ pub async fn append_event_in(tx: &dyn Transaction, event: &EventEnvelope) -> Dat
     let (tenant_scope, tenant_id) = tenant_columns(&event.tenant);
     tx.execute(Statement::new(
         "INSERT INTO forge_outbox
-            (id, name, version, occurred_at_ms, tenant_scope, tenant_id,
+            (id, name, version, occurred_at_ms, tenant_scope, tenant_id, tenant_product_id,
              actor, trace_context, payload, attempt, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending')
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending')
          ON CONFLICT (id) DO NOTHING",
         vec![
             Value::String(event.id.clone()),
@@ -266,6 +272,11 @@ pub async fn append_event_in(tx: &dyn Transaction, event: &EventEnvelope) -> Dat
             Value::I64(event.occurred_at_ms as i64),
             Value::String(tenant_scope.to_string()),
             tenant_id.map(Value::String).unwrap_or(Value::Null),
+            event
+                .tenant_product_id
+                .clone()
+                .map(Value::String)
+                .unwrap_or(Value::Null),
             match &event.actor {
                 Some(a) => Value::String(a.clone()),
                 None => Value::Null,

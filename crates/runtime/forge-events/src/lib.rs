@@ -3,6 +3,9 @@
 mod dispatcher;
 mod error;
 mod outbox;
+pub mod webhook;
+#[cfg(feature = "postgres")]
+pub mod webhook_pg;
 
 #[cfg(feature = "postgres")]
 mod postgres;

@@ -45,11 +45,41 @@ pub struct AssembleHttpInput<'a> {
     pub member_catalog: RouteCatalog,
     /// Required when `member_catalog` is non-empty (ADR-029).
     pub member_auth: Option<MemberAuthState>,
+    /// Active TenantProduct instance resolver for explicit product scope headers.
+    pub tenant_products: Option<Arc<dyn forge_auth::TenantProductInstanceResolver>>,
     pub objects: Arc<dyn ObjectStore>,
     pub job_queue: Arc<dyn JobQueue>,
     pub messaging_enabled: bool,
     pub integrations_enabled: bool,
     pub resources: &'a [AdminResourceSpec],
+    pub effective_permissions: Arc<dyn forge_auth::EffectivePermissionsResolver>,
+}
+
+pub(crate) async fn public_product_scope_middleware(
+    resolver: Option<Arc<dyn forge_auth::TenantProductInstanceResolver>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let Some(raw) = forge_auth::tenant_product_from_headers(req.headers()) else {
+        return next.run(req).await;
+    };
+    let Some(resolver) = resolver else {
+        return forge_web_axum::WebError::Forbidden("tenant_product_invalid".into())
+            .into_response();
+    };
+    match resolver.resolve(&raw).await {
+        Ok(Some(scope)) => {
+            let tenant = forge_kernel::core::TenantContext::Tenant(scope.tenant_id.clone());
+            forge_kernel::core::with_tenant(
+                tenant,
+                forge_kernel::core::with_tenant_product(scope, next.run(req)),
+            )
+            .await
+        }
+        _ => {
+            forge_web_axum::WebError::Forbidden("tenant_product_invalid".into()).into_response()
+        }
+    }
 }
 
 pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
@@ -64,11 +94,13 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
         member_routes,
         member_catalog,
         member_auth,
+        tenant_products,
         objects,
         job_queue,
         messaging_enabled,
         integrations_enabled,
         resources,
+        effective_permissions,
     } = input;
 
     let http_metrics = Arc::new(Metrics::new());
@@ -173,15 +205,27 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
     let member_limit = Arc::new(
         RateLimitConfig::new(120, Duration::from_secs(60)).trust_forwarded(config.trust_forwarded),
     );
-    let public = public_routes.layer(axum::middleware::from_fn({
-        let login_limit = login_limit.clone();
-        move |req, next| {
+    let public = public_routes
+        .layer(axum::middleware::from_fn({
+            let resolver = tenant_products.clone();
+            move |req, next| {
+                let resolver = resolver.clone();
+                async move { public_product_scope_middleware(resolver, req, next).await }
+            }
+        }))
+        .layer(axum::middleware::from_fn({
             let login_limit = login_limit.clone();
-            async move { rate_limit_middleware(login_limit, req, next).await }
-        }
-    }));
+            move |req, next| {
+                let login_limit = login_limit.clone();
+                async move { rate_limit_middleware(login_limit, req, next).await }
+            }
+        }));
     let idempotency: Arc<dyn IdempotencyStore> = Arc::new(PgIdempotencyStore::new(db.clone()));
+    let control_plane_policy = crate::control_plane::ControlPlanePolicy::from_env()
+        .map_err(|error| format!("control-plane policy: {error}"))?;
+    let require_admin_mfa = control_plane_policy.require_admin_mfa();
     let protected = protected_routes
+        .layer(axum::middleware::from_fn(crate::wiring::rate_limit::product_rate_limit_middleware))
         .layer(axum::middleware::from_fn({
             let idempotency = idempotency.clone();
             move |req, next| {
@@ -189,7 +233,11 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
                 async move { idempotency_middleware(idempotency, req, next).await }
             }
         }))
-        .layer(auth_session_required(auth));
+        .layer(
+            auth_session_required(auth)
+                .with_resolver(effective_permissions)
+                .with_admin_mfa_requirement(require_admin_mfa),
+        );
 
     let member = if member_has_routes {
         let auth = member_auth.ok_or_else(|| {
@@ -232,7 +280,13 @@ pub fn assemble(input: AssembleHttpInput<'_>) -> Result<HttpBundle, String> {
         .merge(host_routes)
         .merge(public)
         .merge(protected)
-        .merge(member)
+        .merge(member);
+    let api = super::control_plane::apply(
+        api,
+        control_plane_policy,
+        config.trust_forwarded,
+    );
+    let api = api
         .layer(axum::middleware::from_fn({
             let access_log = access_log.clone();
             move |req, next| {

@@ -28,6 +28,8 @@ import { SettingsDrawer } from "./SettingsDrawer";
 import { TabKeepAlive } from "./TabKeepAlive";
 import { Watermark } from "./Watermark";
 import { AdminFooter } from "./AdminFooter";
+import { SessionStaleGuard } from "./SessionStaleGuard";
+import { ImpersonationBanner } from "./ImpersonationBanner";
 import { toProRoutes } from "./pro-routes";
 
 const COLLAPSE_KEY = "forge_sider_collapsed";
@@ -389,6 +391,8 @@ export function AdminLayout() {
 
   return (
     <div className="fa-shell">
+      <SessionStaleGuard />
+      <ImpersonationBanner />
       <a className="fa-skip-link" href="#forge-main-content">
         {t("a11y.skipToContent")}
       </a>

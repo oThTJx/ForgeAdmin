@@ -44,19 +44,20 @@ members = [
     "crates/adapters/forge-payment-alipay",
     # Platform modules (ADR-021)
     "crates/modules/platform/forge-module-system-api",
-    "crates/modules/platform/forge-module-ai-api",
-    "crates/modules/platform/forge-module-ai",
+    "crates/modules/hosted/forge-module-ai-api",
+    "crates/modules/hosted/forge-module-ai",
     "crates/modules/platform/forge-module-assistant",
     "crates/modules/platform/forge-module-system",
     "crates/modules/platform/forge-module-settings",
     "crates/modules/platform/forge-module-task",
     "crates/modules/platform/forge-module-storage",
+    "crates/modules/hosted/forge-module-messaging-business",
     "crates/modules/platform/forge-module-messaging-api",
     "crates/modules/platform/forge-module-messaging",
-    "crates/modules/platform/forge-module-payment-api",
-    "crates/modules/platform/forge-module-payment",
-    "crates/modules/platform/forge-module-integrations-api",
-    "crates/modules/platform/forge-module-integrations",
+    "crates/modules/hosted/forge-module-payment-api",
+    "crates/modules/hosted/forge-module-payment",
+    "crates/modules/hosted/forge-module-integrations-api",
+    "crates/modules/hosted/forge-module-integrations",
     "crates/modules/platform/forge-module-member",
     "crates/modules/internal/forge-module-health",
     "crates/modules/internal/forge-module-worker",
@@ -110,7 +111,6 @@ license = "MIT"
 # Keep aligned with docs/SUPPORTED-VERSIONS.md (MSRV).
 # 1.98 is the workspace MSRV; keep aligned with docs/SUPPORTED-VERSIONS.md.
 rust-version = "1.98"
-authors = ["base-admin"]
 
 [workspace.dependencies]
 forge-kernel = { path = "crates/kernel/forge-kernel" }
@@ -119,9 +119,9 @@ forge-config = { path = "crates/runtime/forge-config" }
 forge-web-axum = { path = "crates/adapters/forge-web-axum" }
 forge-data = { path = "crates/runtime/forge-data" }
 forge-data-postgres = { path = "crates/adapters/forge-data-postgres" }
+forge-auth = { path = "crates/runtime/forge-auth", default-features = false }
 forge-auth-oidc = { path = "crates/adapters/forge-auth-oidc" }
 forge-auth-saml = { path = "crates/adapters/forge-auth-saml" }
-forge-auth = { path = "crates/runtime/forge-auth", default-features = false }
 forge-admin-runtime = { path = "crates/runtime/forge-admin-runtime", default-features = false }
 forge-agent = { path = "crates/runtime/forge-agent" }
 forge-jobs = { path = "crates/runtime/forge-jobs" }
@@ -130,7 +130,6 @@ forge-cache = { path = "crates/runtime/forge-cache" }
 forge-cache-redis = { path = "crates/adapters/forge-cache-redis" }
 forge-seed = { path = "crates/runtime/forge-seed" }
 forge-workflow = { path = "crates/runtime/forge-workflow" }
-forge-workflow-temporal = { path = "crates/adapters/forge-workflow-temporal" }
 forge-obs-langfuse = { path = "crates/adapters/forge-obs-langfuse" }
 forge-obs = { path = "crates/runtime/forge-obs" }
 forge-storage = { path = "crates/runtime/forge-storage" }
@@ -144,29 +143,27 @@ forge-run = { path = "crates/runtime/forge-run" }
 forge-storage-s3 = { path = "crates/adapters/forge-storage-s3" }
 forge-messaging-smtp = { path = "crates/adapters/forge-messaging-smtp" }
 forge-messaging-sms = { path = "crates/adapters/forge-messaging-sms" }
-forge-testkit = { path = "crates/testing/forge-testkit" }
-forge-conformance = { path = "crates/testing/forge-conformance" }
-forge-bench = { path = "crates/testing/forge-bench" }
 forge-compose = { path = "crates/compose/forge-compose" }
 forge-assembly = { path = "crates/compose/forge-assembly" }
 forge-mcp = { path = "crates/tools/forge-mcp" }
 forge-module-system-api = { path = "crates/modules/platform/forge-module-system-api" }
-forge-module-ai-api = { path = "crates/modules/platform/forge-module-ai-api" }
-forge-module-ai = { path = "crates/modules/platform/forge-module-ai" }
+forge-module-ai-api = { path = "crates/modules/hosted/forge-module-ai-api" }
+forge-module-ai = { path = "crates/modules/hosted/forge-module-ai" }
 forge-module-assistant = { path = "crates/modules/platform/forge-module-assistant" }
 forge-module-system = { path = "crates/modules/platform/forge-module-system" }
 forge-module-settings = { path = "crates/modules/platform/forge-module-settings" }
 forge-module-task = { path = "crates/modules/platform/forge-module-task" }
 forge-module-storage = { path = "crates/modules/platform/forge-module-storage" }
 forge-module-messaging-api = { path = "crates/modules/platform/forge-module-messaging-api" }
+forge-module-messaging-business = { path = "crates/modules/hosted/forge-module-messaging-business" }
 forge-module-messaging = { path = "crates/modules/platform/forge-module-messaging" }
-forge-module-payment-api = { path = "crates/modules/platform/forge-module-payment-api" }
-forge-module-payment = { path = "crates/modules/platform/forge-module-payment" }
+forge-module-payment-api = { path = "crates/modules/hosted/forge-module-payment-api" }
+forge-module-payment = { path = "crates/modules/hosted/forge-module-payment" }
 forge-payment-wechat = { path = "crates/adapters/forge-payment-wechat" }
 forge-payment-alipay = { path = "crates/adapters/forge-payment-alipay" }
 wxpay-rs = "=2.1.1"
-forge-module-integrations-api = { path = "crates/modules/platform/forge-module-integrations-api" }
-forge-module-integrations = { path = "crates/modules/platform/forge-module-integrations" }
+forge-module-integrations-api = { path = "crates/modules/hosted/forge-module-integrations-api" }
+forge-module-integrations = { path = "crates/modules/hosted/forge-module-integrations" }
 forge-module-member = { path = "crates/modules/platform/forge-module-member" }
 forge-module-health = { path = "crates/modules/internal/forge-module-health" }
 forge-module-worker = { path = "crates/modules/internal/forge-module-worker" }
@@ -203,4 +200,4 @@ base64 = "0.23"
 axum = { version = "0.8", features = ["macros", "ws"] }
 tower = "0.5"
 tower-http = { version = "0.7", features = ["compression-gzip"] }
-hyper = "1"
+ipnet = "2"

@@ -20,6 +20,7 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "system.depts": "table",
   "system.dicts": "table",
   "settings.general": "settings",
+  "settings.deployment": "settings",
 
   "system.infra.mail": "settings",
   "system.infra.sms": "settings",
@@ -27,6 +28,8 @@ export const PAGE_ARCHETYPES: Record<string, PageArchetype> = {
   "system.infra.channels": "settings",
   "system.infra.payment": "settings",
   "system.infra.payment.operations": "settings",
+  "system.infra.messaging_business": "settings",
+  "ops.messaging.business": "settings",
   "system.infra.ai.overview": "dashboard",
   "system.infra.ai.connections": "settings",
   "system.infra.ai.models": "settings",

@@ -68,7 +68,7 @@ fn user_grants(user: &CurrentUser, required: &str) -> bool {
     if required.is_empty() {
         return true;
     }
-    permissions_grant(user.user.permissions.iter().map(String::as_str), required)
+    forge_auth::has_permission(user, required)
 }
 
 fn require_create(user: &CurrentUser, gateway: &RunsGateway) -> Result<(), WebError> {

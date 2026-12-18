@@ -18,6 +18,16 @@ current authority. Live rules remain [`STANDARDS.md`](../STANDARDS.md) and
 |------|------|
 | [Module kind 目录布局与命名约束](specs/2026-12-16-module-kind-directory-layout-design.md) | [Implementation](plans/2026-12-16-module-kind-directory-layout.md) |
 
+## 2026-12-18 — TenantProduct instance scoping
+
+| Program | Spec | Plan |
+|---------|------|------|
+| Control plane + dual-scope RBAC | [design](specs/2026-12-17-control-plane-tenant-rbac-design.md) | [plan](plans/2026-12-17-control-plane-tenant-rbac.md) |
+| TenantProduct scoping + layered config | [design](specs/2026-12-18-tenant-product-scoping-design.md) | [plan](plans/2026-12-18-tenant-product-scoping.md) |
+| W6 control-plane hardening | same 12-17 design §13 | [plan](plans/2026-12-18-w6-control-plane-hardening.md) |
+| W7 permission catalog / entitlement / billing / lifecycle / SSO | same 12-17 design §13 | [plan](plans/2026-12-18-w7-entitlements-billing-identity.md) |
+| W8 ops / secrets / data authz / release | same 12-17 design §13 | [plan](plans/2026-12-18-w8-ops-data-authz-release.md) |
+
 ## 2026-12-15 — Application shell, distribution, migrations
 
 | Program | Spec | Plan |

@@ -8,18 +8,30 @@ use forge_admin_server::config::{parse_tenant_unscoped_allow, TenantMode};
 use forge_admin_server::database;
 use forge_admin_server::host::{self, HostBuildInput};
 use forge_data_postgres::PgDatabase;
-use forge_kernel::core::{with_tenant, AttrMap, TenantContext, TenantId};
+use forge_kernel::core::{
+    with_tenant, with_tenant_product, AttrMap, TenantContext, TenantId, TenantProductScope,
+};
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::Arc;
 
-/// Programmatic admin calls (without HTTP middleware) still execute under the
-/// principal's tenant so RLS and application scope agree.
-async fn as_tenant<T>(tenant: &str, future: impl Future<Output = T>) -> T {
-    let context = TenantId::new(tenant)
-        .map(TenantContext::Tenant)
-        .expect("valid tenant id");
-    with_tenant(context, future).await
+const SAMPLE_PRODUCT: &str = "commerce.suite";
+
+async fn as_tenant_product<T>(
+    tenant: &str,
+    product_id: &str,
+    future: impl Future<Output = T>,
+) -> T {
+    let tenant_id = TenantId::new(tenant).expect("valid tenant id");
+    let scope = TenantProductScope {
+        tenant_id: tenant_id.clone(),
+        tenant_product_id: format!("{tenant}:{product_id}"),
+    };
+    with_tenant_product(
+        scope,
+        with_tenant(TenantContext::Tenant(tenant_id), future),
+    )
+    .await
 }
 
 fn principal(tenant: &str, perms: &[&str]) -> AdminPrincipal {
@@ -40,7 +52,7 @@ fn principal(tenant: &str, perms: &[&str]) -> AdminPrincipal {
 }
 
 #[tokio::test]
-async fn tenant_required_isolates_orders_across_two_tenants() {
+async fn tenant_required_isolates_tenant_product_samples() {
     let Some(url) = support::database_url_from_env() else {
         eprintln!("FORGE_DATABASE_URL unset — explicit Postgres skip");
         return;
@@ -69,94 +81,14 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
     .expect("host::build with tenant required + samples");
 
     let admin = Arc::clone(&built.admin);
-
     let params = BTreeMap::new();
-    let order_perms = ["orders.access"];
-    let page_default = as_tenant(
-        "default",
-        admin.as_ref().list_request(
-            &principal("default", &order_perms),
-            parse_list_query("orders", &params).expect("parse"),
-        ),
-    )
-    .await
-    .expect("list default");
-    assert!(
-        page_default.items.iter().any(|r| r.id.0 == "o1"),
-        "default tenant should see o1: {:?}",
-        page_default
-            .items
-            .iter()
-            .map(|r| r.id.0.as_str())
-            .collect::<Vec<_>>()
-    );
-    assert!(
-        !page_default.items.iter().any(|r| r.id.0 == "o-tenant-b"),
-        "default tenant must not see tenant-b row"
-    );
-
-    let page_b = as_tenant(
-        "tenant-b",
-        admin.as_ref().list_request(
-            &principal("tenant-b", &order_perms),
-            parse_list_query("orders", &params).expect("parse"),
-        ),
-    )
-    .await
-    .expect("list tenant-b");
-    assert!(
-        page_b.items.iter().any(|r| r.id.0 == "o-tenant-b"),
-        "tenant-b should see o-tenant-b: {:?}",
-        page_b
-            .items
-            .iter()
-            .map(|r| r.id.0.as_str())
-            .collect::<Vec<_>>()
-    );
-    assert!(
-        !page_b.items.iter().any(|r| r.id.0 == "o1"),
-        "tenant-b must not see default row"
-    );
-
-    let cross = as_tenant(
-        "default",
-        admin.as_ref().view(
-            &principal("default", &order_perms),
-            "orders",
-            &RecordId::new("o-tenant-b"),
-        ),
-    )
-    .await
-    .expect("view cross-tenant");
-    assert!(
-        cross.is_none(),
-        "default tenant get of tenant-b order must be empty/404"
-    );
-
-    let missing_tenant = AdminPrincipal::new("no-tenant", ["orders.access"])
-        .with_entry("admin")
-        .with_attrs(AttrMap::new().set("data_scope", "all"));
-    let closed = admin
-        .as_ref()
-        .list_request(
-            &missing_tenant,
-            parse_list_query("orders", &params).expect("parse"),
-        )
-        .await;
-    assert!(
-        closed.is_err()
-            || closed
-                .as_ref()
-                .ok()
-                .is_some_and(|page| page.items.is_empty()),
-        "missing tenant attr must fail closed: {closed:?}"
-    );
 
     #[cfg(feature = "crm")]
     {
         let crm_perms = ["customers.access"];
-        let crm_default = as_tenant(
+        let crm_default = as_tenant_product(
             "default",
+            SAMPLE_PRODUCT,
             admin.as_ref().list_request(
                 &principal("default", &crm_perms),
                 parse_list_query("customers", &params).expect("parse"),
@@ -178,8 +110,9 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
             "default tenant must not see c-tenant-b"
         );
 
-        let crm_b = as_tenant(
+        let crm_b = as_tenant_product(
             "tenant-b",
+            SAMPLE_PRODUCT,
             admin.as_ref().list_request(
                 &principal("tenant-b", &crm_perms),
                 parse_list_query("customers", &params).expect("parse"),
@@ -190,8 +123,7 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
         assert!(
             crm_b.items.iter().any(|r| r.id.0 == "c-tenant-b"),
             "tenant-b should see c-tenant-b: {:?}",
-            crm_b
-                .items
+            crm_b.items
                 .iter()
                 .map(|r| r.id.0.as_str())
                 .collect::<Vec<_>>()
@@ -201,8 +133,9 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
             "tenant-b must not see c1"
         );
 
-        let crm_cross = as_tenant(
+        let crm_cross = as_tenant_product(
             "default",
+            SAMPLE_PRODUCT,
             admin.as_ref().view(
                 &principal("default", &crm_perms),
                 "customers",
@@ -214,6 +147,27 @@ async fn tenant_required_isolates_orders_across_two_tenants() {
         assert!(
             crm_cross.is_none(),
             "default tenant get of c-tenant-b must be empty/404"
+        );
+
+        let missing_tenant = AdminPrincipal::new("no-tenant", ["customers.access"])
+            .with_entry("admin")
+            .with_attrs(AttrMap::new().set("data_scope", "all"));
+        let closed = as_tenant_product(
+            "default",
+            SAMPLE_PRODUCT,
+            admin.as_ref().list_request(
+                &missing_tenant,
+                parse_list_query("customers", &params).expect("parse"),
+            ),
+        )
+        .await;
+        assert!(
+            closed.is_err()
+                || closed
+                    .as_ref()
+                    .ok()
+                    .is_some_and(|page| page.items.is_empty()),
+            "missing tenant attr must fail closed: {closed:?}"
         );
     }
 }

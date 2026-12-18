@@ -23,6 +23,7 @@ default = [
     "crm",
     "member",
     "module-ai",
+    "module-messaging-business",
     "module-payment",
     "payment-wechat",
     "payment-alipay",
@@ -37,6 +38,7 @@ crm = ["dep:forge-module-crm"]
 # C-end member identity + /member/auth/* APIs.
 member = ["dep:forge-module-member"]
 module-payment = ["dep:forge-module-payment"]
+module-messaging-business = ["dep:forge-module-messaging-business"]
 payment-wechat = ["dep:forge-payment-wechat"]
 payment-alipay = ["dep:forge-payment-alipay"]
 module-distribution = [
@@ -69,11 +71,13 @@ agent-run = ["dep:forge-run", "forge-run/postgres"]
 
 [dependencies]
 forge-kernel = { workspace = true }
+ipnet = { workspace = true }
 forge-contracts = { workspace = true }
 forge-web-axum = { workspace = true }
 forge-data = { workspace = true }
 forge-data-postgres = { workspace = true }
 forge-auth = { workspace = true, features = ["web", "postgres", "jobs", "redis"] }
+forge-auth-oidc = { workspace = true }
 forge-admin-runtime = { workspace = true, features = ["web", "auth-web", "postgres"] }
 forge-jobs = { workspace = true, features = ["postgres"] }
 forge-events = { workspace = true, features = ["postgres"] }
@@ -94,6 +98,7 @@ forge-module-task = { workspace = true, features = ["postgres"] }
 forge-module-storage = { workspace = true, features = ["postgres"] }
 forge-module-messaging-api = { workspace = true }
 forge-module-messaging = { workspace = true, features = ["postgres"] }
+forge-module-messaging-business = { workspace = true, optional = true }
 forge-module-integrations = { workspace = true, features = ["postgres"] }
 forge-module-integrations-api = { workspace = true }
 forge-module-payment-api = { workspace = true }

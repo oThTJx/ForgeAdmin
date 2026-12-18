@@ -16,6 +16,6 @@ enable = true
 features = [
   "profile-health", "profile-worker",
   "module-mall", "module-cms", "module-distribution",
-  "module-payment", "payment-wechat", "payment-alipay",
+  "module-messaging-business", "module-payment", "payment-wechat", "payment-alipay",
   "member",
 ]

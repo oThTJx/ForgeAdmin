@@ -110,7 +110,13 @@ interpolate the Compose services. The Rust process consumes the resulting
 | Variable | Required | Default | Purpose |
 |----------|----------|---------|---------|
 | `FORGE_DATABASE_URL` | Admin; worker/scheduler roles | none | PostgreSQL connection string |
-| `FORGE_ADMIN_PASSWORD` | Admin boot | none | Seed password for the missing `admin` user; weak known values are rejected |
+| `FORGE_ADMIN_PASSWORD` | Admin boot | none | Seed password for bootstrap account A (`admin`); weak known values are rejected |
+| `FORGE_BOOTSTRAP_ADMIN_USER` | No | `admin` | Username / id for deployment super-admin (account A) |
+| `FORGE_BOOTSTRAP_ADMIN_EMAIL` | No | `admin@forge.local` | Email attr for account A |
+| `FORGE_BOOTSTRAP_OWNER_USER` | No | `owner` | Username / id for default-tenant Owner (account B; single mode only) |
+| `FORGE_BOOTSTRAP_OWNER_EMAIL` | No | `owner@forge.local` | Email attr for account B |
+| `FORGE_BOOTSTRAP_OWNER_PASSWORD` | No | same as `FORGE_ADMIN_PASSWORD` | Initial password for account B |
+| `FORGE_BOOTSTRAP_FORCE_PASSWORD_CHANGE` | No | `true` | Stamp `must_change_password` on A/B; admin APIs return `403 password_change_required` until change (set `false` in tests) |
 | `FORGE_HTTP_ADDR` | No | `127.0.0.1:3020` | Full bind address; takes precedence over host/port |
 | `FORGE_HTTP_HOST` | No | `127.0.0.1` | Bind host when `FORGE_HTTP_ADDR` is unset |
 | `FORGE_HTTP_PORT` | No | `3020` | Bind port when `FORGE_HTTP_ADDR` is unset |
@@ -123,6 +129,51 @@ interpolate the Compose services. The Rust process consumes the resulting
 
 `FORGE_ADMIN_PASSWORD` must be at least eight characters and include letters and
 digits. Values such as `admin123` and `password1` are explicitly rejected.
+
+## System transactional channel and settings
+
+`system_channel.*` settings keys are deployment-scoped (control shell only,
+never visible or writable by tenants): `system_channel.smtp.{host,port,secure,username,password,from}`
+and `system_channel.sms.{provider,access_key,secret_key,sign_name}`. Secret
+values (`password`, `access_key`, `secret_key`) are encrypted at rest with
+`FORGE_SETTINGS_ENCRYPTION_KEY` (SHA-256 derived AES-256-GCM key). The key is
+required whenever secret settings are written or read; missing keys and
+unencrypted/malformed stored secrets fail closed. Responses mask secrets as
+`***`.
+
+Strip SKUs without a settings store resolve the same deployment-only system
+channel from environment variables (never from tenant settings):
+
+| Variable | Purpose |
+|----------|---------|
+| `FORGE_SYSTEM_SMTP_HOST` | System transactional SMTP host |
+| `FORGE_SYSTEM_SMTP_PORT` | SMTP port |
+| `FORGE_SYSTEM_SMTP_SECURE` | `true`/`false` TLS flag |
+| `FORGE_SYSTEM_SMTP_USERNAME` | SMTP username |
+| `FORGE_SYSTEM_SMTP_PASSWORD` | SMTP password |
+| `FORGE_SYSTEM_SMTP_FROM` | Sender address |
+| `FORGE_SYSTEM_SMS_PROVIDER` | SMS provider id |
+| `FORGE_SYSTEM_SMS_ACCESS_KEY` | SMS access key |
+| `FORGE_SYSTEM_SMS_SECRET_KEY` | SMS secret key |
+| `FORGE_SYSTEM_SMS_SIGN_NAME` | SMS signature name |
+
+System channel sends never read business capability connection config; business
+sends never read `system_channel.*`.
+
+Settings and Hosted capability configuration use three explicit scopes:
+`deployment` (Platform self-use, control shell), `tenant` (tenant_base shell) and
+`tenant_product` (product shell pinned to the session's `tenant_product_id`).
+There is no implicit cross-scope fallback: an unset product-scoped key returns
+its registered default (or configuration-incomplete at call sites), never the
+tenant or deployment row. Integrations, AI provider connections, payment
+bindings/methods and business messaging accept the same scope on their config
+APIs; product shells always resolve `tenant_product`.
+
+The typed registry currently registers only deployment-scoped
+`system_channel.*` keys, so the tenant and product settings pages render an
+explicit empty state. `settings.tenant.write` / `settings.product.write` exist
+for the scope mechanism; a tenant/product key must not ship until a consumer
+reads it, otherwise it authorizes nothing.
 
 ## Authentication and sessions
 

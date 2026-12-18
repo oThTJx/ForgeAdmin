@@ -18,6 +18,7 @@ use tokio::task::JoinHandle;
 pub struct RoleRuntime {
     pub worker: Option<(Cancellation, JoinHandle<()>)>,
     pub outbox: Option<(Cancellation, JoinHandle<()>)>,
+    pub activation: Option<(Cancellation, JoinHandle<()>)>,
     pub scheduler: Option<(Cancellation, JoinHandle<()>)>,
     pub assistant_recovery: Option<(Cancellation, JoinHandle<()>)>,
     pub assistant_wake: Option<(Cancellation, JoinHandle<()>)>,
@@ -39,6 +40,9 @@ impl RoleRuntime {
         if let Some((cancel, _)) = &self.outbox {
             cancel.cancel();
         }
+        if let Some((cancel, _)) = &self.activation {
+            cancel.cancel();
+        }
         if let Some((cancel, _)) = &self.scheduler {
             cancel.cancel();
         }
@@ -52,6 +56,7 @@ impl RoleRuntime {
         let mut report = ShutdownReport::default();
         join_role(&mut report, "worker", self.worker.take(), grace).await;
         join_role(&mut report, "outbox", self.outbox.take(), grace).await;
+        join_role(&mut report, "activation", self.activation.take(), grace).await;
         join_role(&mut report, "scheduler", self.scheduler.take(), grace).await;
         join_role(
             &mut report,

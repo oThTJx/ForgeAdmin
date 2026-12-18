@@ -49,6 +49,7 @@ fn app(
         .router
         .layer(member_session_required(MemberAuthState {
             resolver: Arc::new(FixedMemberResolver { principal }),
+            tenant_products: None,
         }))
 }
 
@@ -349,6 +350,7 @@ async fn member_routes_require_bearer_without_body() {
                     test_only: false,
                 },
             }),
+            tenant_products: None,
         }));
     for key in keys {
         let (method, path) = key.split_once(' ').unwrap();

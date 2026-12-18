@@ -35,7 +35,7 @@ pub use routes::{
     SharedStorage, StorageHttpState,
 };
 pub use store::{
-    sha256_hex, CompleteOutcome, FileFuture, FileListQuery, FilePage, FileRecord, FileResult,
+    sha256_hex, CompleteOutcome, FileDataScope, FileFuture, FileListQuery, FilePage, FileRecord, FileResult,
     FileStore, FileUploadIntent, MemoryFileStore, StorageConfig, StorageState, StoredFiles,
     UploadDelivery, UploadIntentPhase, UploadIntents,
 };
@@ -47,6 +47,7 @@ pub use pg_policy_store::PgUploadPolicyStore;
 pub use pg_store::PgFileStore;
 
 use forge_admin_runtime::{button_seed, i18n_map, AdminResourceSpec, MenuSeed, MigrationFragment};
+use forge_admin_runtime::MenuSurface;
 use forge_assembly::{ContributedModule, ModuleContributions};
 use forge_kernel::module::{
     Module, ModuleDescriptor, ModuleInitContext, ModuleResult, ModuleShutdownContext,
@@ -108,6 +109,7 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         component_key: Some("ops.files".into()),
         permission: Some("storage.access".into()),
         menu_type: "menu".into(),
+            surface: Some(MenuSurface::Base),
         sort: 2,
         owner_id: owner.into(),
         icon: Some("ri:folder-3-line".into()),
@@ -120,7 +122,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Read all files",
         1,
         owner,
-    ));
+            MenuSurface::Base,
+        ));
     menus.push(button_seed(
         "ops.files",
         "storage.upload",
@@ -128,7 +131,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Upload file",
         2,
         owner,
-    ));
+            MenuSurface::Base,
+        ));
     menus.push(button_seed(
         "ops.files",
         "storage.delete",
@@ -136,7 +140,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Delete file",
         3,
         owner,
-    ));
+            MenuSurface::Base,
+        ));
     menus.push(button_seed(
         "ops.files",
         "storage.policies.read",
@@ -144,7 +149,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Read upload policies",
         4,
         owner,
-    ));
+            MenuSurface::Base,
+        ));
     menus.push(button_seed(
         "ops.files",
         "storage.policies.manage",
@@ -152,7 +158,8 @@ pub fn contributed_menu_seeds() -> Vec<MenuSeed> {
         "Manage upload policies",
         5,
         owner,
-    ));
+            MenuSurface::Base,
+        ));
     menus
 }
 

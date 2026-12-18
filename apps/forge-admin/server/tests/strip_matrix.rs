@@ -115,6 +115,15 @@ mod without_cms {
 #[cfg(feature = "module-console")]
 mod with_console {
     use super::admin_route_prefixes;
+
+    #[test]
+    fn control_shell_available_with_console() {
+        assert!(
+            forge_module_system::control_shell_available(),
+            "platform SKU must expose the control shell"
+        );
+    }
+
     #[test]
     fn tenant_and_product_admin_routes_present_with_console() {
         let catalog = forge_module_system::routes::protected_route_catalog();
@@ -213,6 +222,15 @@ mod with_console {
 #[cfg(not(feature = "module-console"))]
 mod without_console {
     use super::admin_route_prefixes;
+
+    #[test]
+    fn control_shell_unavailable_without_console() {
+        assert!(
+            !forge_module_system::control_shell_available(),
+            "strip SKU must omit the control shell"
+        );
+    }
+
     #[test]
     fn tenant_and_product_admin_routes_absent_without_console() {
         // RouteCatalog 不是匹配器；routes() 的 key 形如 "GET /admin/tenants"。

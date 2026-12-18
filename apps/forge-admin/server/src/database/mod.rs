@@ -17,4 +17,5 @@ pub use runner::{
 pub use schema::{
     all_module_fragments, assert_registry_matches, baseline_only_fragments,
     enabled_module_fragments, host_baseline_sql, host_versions, previous_host_version,
+    upgrade_gate_required,
 };

@@ -62,7 +62,8 @@ impl ShellResolver {
             .retain(|(tenant, _), _| tenant != tenant_id);
     }
 
-    /// Route prefixes of every application in `product_id` (session scope).
+    /// Route prefixes of the product shell: platform (base) ∪ product apps ∪
+    /// Hosted features entitled on the product.
     /// `None` means the product is not in the catalog (fail closed upstream).
     pub async fn resolve_product_scope(
         &self,
@@ -73,7 +74,10 @@ impl ShellResolver {
             return Ok(None);
         };
         let mut prefixes = std::collections::BTreeSet::new();
-        for app_key in &product.apps {
+        let mut app_keys: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        app_keys.insert(crate::PLATFORM_APP_KEY.to_string());
+        app_keys.extend(product.apps.iter().cloned());
+        for app_key in &app_keys {
             let resolved = self.resolve(tenant, app_key).await?;
             if let Some(view) = resolved.view {
                 prefixes.extend(view.allowed_route_prefixes);
@@ -140,6 +144,15 @@ impl ShellResolver {
 
     pub fn is_hosted_owner(&self, owner_id: &str) -> bool {
         self.products.hosted().enabled.contains(owner_id)
+    }
+
+    /// True when a Hosted module lists the platform application among its hosts.
+    pub fn hosted_platform_hosts(&self, owner_id: &str) -> bool {
+        self.products
+            .hosted()
+            .host_apps_of(owner_id)
+            .iter()
+            .any(|app| app == crate::PLATFORM_APP_KEY)
     }
 }
 

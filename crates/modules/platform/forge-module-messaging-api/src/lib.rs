@@ -48,10 +48,40 @@ impl RecipientKind {
 /// `operator` / `member` constructors stamp the reserved single-tenant id and
 /// exist for single-tenant hosts and tests; multi-tenant callers must use
 /// `operator_in` / `member_in` with the trusted tenant.
+/// Resource domain for inbox/notification rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InboxDataScope {
+    Deployment,
+    #[default]
+    Tenant,
+}
+
+impl InboxDataScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Deployment => "deployment",
+            Self::Tenant => "tenant",
+        }
+    }
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "deployment" => Some(Self::Deployment),
+            "tenant" => Some(Self::Tenant),
+            _ => None,
+        }
+    }
+    pub fn parse_or_tenant(raw: &str) -> Self {
+        Self::parse(raw).unwrap_or(Self::Tenant)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Recipient {
     pub kind: RecipientKind,
     pub id: String,
+    #[serde(default)]
+    pub data_scope: InboxDataScope,
     #[serde(default = "single_tenant_id")]
     pub tenant_id: String,
 }
@@ -73,6 +103,7 @@ impl Recipient {
         Self {
             kind: RecipientKind::Operator,
             id: id.into(),
+            data_scope: InboxDataScope::Tenant,
             tenant_id: tenant_id.into(),
         }
     }
@@ -81,12 +112,23 @@ impl Recipient {
         Self {
             kind: RecipientKind::Member,
             id: id.into(),
+            data_scope: InboxDataScope::Tenant,
             tenant_id: tenant_id.into(),
+        }
+    }
+
+    pub fn operator_deployment(id: impl Into<String>) -> Self {
+        Self {
+            kind: RecipientKind::Operator,
+            id: id.into(),
+            data_scope: InboxDataScope::Deployment,
+            tenant_id: String::new(),
         }
     }
 
     /// Rebind the recipient to a trusted tenant (never from payload guesswork).
     pub fn with_tenant(mut self, tenant_id: impl Into<String>) -> Self {
+        self.data_scope = InboxDataScope::Tenant;
         self.tenant_id = tenant_id.into();
         self
     }
@@ -750,6 +792,8 @@ pub struct RetryOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InboxMessage {
     pub id: String,
+    #[serde(default)]
+    pub data_scope: InboxDataScope,
     #[serde(default = "default_operator_tenant")]
     pub tenant_id: String,
     pub user_id: String,

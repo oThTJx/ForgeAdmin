@@ -103,7 +103,7 @@ async fn insert_commission_tx(
         "INSERT INTO distribution_commission
          (id,tenant_id,source_module,source_id,buyer_id,receiver_id,kind,tier,level_id,commission_mode,region_level,quantity,base_cents,bps,amount_cents,reversed_cents,status,product_id,sku_id,available_at_unix_ms,created_at_unix_ms,updated_at_unix_ms)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,0,$16,$17,$18,$19,$20,$20)
-         ON CONFLICT (tenant_id, source_module, source_id, receiver_id, kind, tier, region_level) DO NOTHING
+         ON CONFLICT (tenant_id, tenant_product_id, source_module, source_id, receiver_id, kind, tier, region_level) DO NOTHING
          RETURNING *",
     )
     .bind(id("com"))

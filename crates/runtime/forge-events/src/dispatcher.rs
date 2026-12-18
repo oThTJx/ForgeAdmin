@@ -2,7 +2,9 @@
 
 use crate::error::{EventError, EventResult};
 use crate::outbox::{EventPublisher, OutboxFutureResult};
+use forge_contracts::capability::TenantScope;
 use forge_contracts::events::EventEnvelope;
+use forge_kernel::core::{with_tenant, with_tenant_product, TenantContext, TenantProductScope};
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -38,8 +40,26 @@ impl EventPublisher for EventDispatcher {
                 return Ok(());
             };
             let mut first_err: Option<EventError> = None;
+            let tenant_context = match &event.tenant {
+                TenantScope::Tenant(id) => TenantContext::Tenant(id.clone()),
+                TenantScope::Global => TenantContext::Global,
+            };
+            let product_scope = match (&event.tenant, &event.tenant_product_id) {
+                (TenantScope::Tenant(id), Some(product_id)) => Some(TenantProductScope {
+                    tenant_id: id.clone(),
+                    tenant_product_id: product_id.clone(),
+                }),
+                _ => None,
+            };
             for handler in handlers {
-                if let Err(err) = handler.handle(event).await {
+                let result = with_tenant(tenant_context.clone(), async {
+                    match product_scope.clone() {
+                        Some(scope) => with_tenant_product(scope, handler.handle(event)).await,
+                        None => handler.handle(event).await,
+                    }
+                })
+                .await;
+                if let Err(err) = result {
                     if first_err.is_none() {
                         first_err = Some(err);
                     }
